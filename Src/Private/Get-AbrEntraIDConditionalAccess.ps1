@@ -1,0 +1,423 @@
+function Get-AbrEntraIDConditionalAccess {
+    <#
+    .SYNOPSIS
+    Documents the Conditional Access policies configured in Entra ID.
+    .DESCRIPTION
+        Collects and reports on:
+          - All Conditional Access policies (name, state, users, apps, grant controls)
+          - Named Locations (IP ranges, countries)
+          - Policy summary statistics
+    .NOTES
+        Version:        0.1.0
+        Author:         Pai Wei Sing
+    #>
+    [CmdletBinding()]
+    param (
+        [Parameter(Position = 0, Mandatory)]
+        [string]$TenantId
+    )
+
+    begin {
+        Write-PScriboMessage -Message "Collecting Entra ID Conditional Access policies for tenant $TenantId." 
+        Show-AbrDebugExecutionTime -Start -TitleMessage 'Conditional Access'
+    }
+
+    process {
+        #region Conditional Access
+        # Section{} created unconditionally so catch{} always writes inside it
+        Section -Style Heading2 'Conditional Access' {
+            Paragraph "The following section documents the Conditional Access policies configured in tenant $TenantId."
+            BlankLine
+
+            try {
+                Write-Host "    - Retrieving Conditional Access policies..."
+                $CAPolicies = Get-MgIdentityConditionalAccessPolicy -All -ErrorAction Stop
+
+                if ($CAPolicies) {
+
+                    #region CA Policy Summary
+                    $EnabledPolicies   = @($CAPolicies | Where-Object { $_.State -eq 'enabled' }).Count
+                    $ReportOnlyPolicies= @($CAPolicies | Where-Object { $_.State -eq 'enabledForReportingButNotEnforced' }).Count
+                    $DisabledPolicies  = @($CAPolicies | Where-Object { $_.State -eq 'disabled' }).Count
+
+                    $CASumObj = [System.Collections.ArrayList]::new()
+                    $caSumInObj = [ordered] @{
+                        'Total Policies'          = @($CAPolicies).Count
+                        'Enabled'                 = $EnabledPolicies
+                        'Report-Only'             = $ReportOnlyPolicies
+                        'Disabled'                = $DisabledPolicies
+                    }
+                    $CASumObj.Add([pscustomobject]$caSumInObj) | Out-Null
+
+                    $null = (& {
+                        if ($HealthCheck.EntraID.ConditionalAccess) {
+                            $null = ($CASumObj | Where-Object { [int]$_.Enabled -eq 0 }          | Set-Style -Style Critical | Out-Null)
+                            $null = ($CASumObj | Where-Object { [int]$_.'Report-Only' -gt 0 }     | Set-Style -Style Warning  | Out-Null)
+                        }
+                    })
+
+                    $CASumTableParams = @{ Name = "Conditional Access Policy Summary - $TenantId"; List = $true; ColumnWidths = 50, 50 }
+                    if ($Report.ShowTableCaptions) { $CASumTableParams['Caption'] = "- $($CASumTableParams.Name)" }
+                    $CASumObj | Table @CASumTableParams
+                    #endregion
+
+                    #region CA Policy Table
+                    $CAObj = [System.Collections.ArrayList]::new()
+                    foreach ($Policy in ($CAPolicies | Sort-Object DisplayName)) {
+                        try {
+                            # Resolve users/groups included
+                            $IncludeUsers = $Policy.Conditions.Users.IncludeUsers
+                            $IncludeGroups= $Policy.Conditions.Users.IncludeGroups
+                            $ExcludeUsers = $Policy.Conditions.Users.ExcludeUsers
+
+                            $UsersScope = if ($IncludeUsers -contains 'All') { 'All Users' }
+                                          elseif ($IncludeUsers -contains 'GuestsOrExternalUsers') { 'Guests / External' }
+                                          elseif ($IncludeGroups) { "$(@($IncludeGroups).Count) group(s)" }
+                                          elseif ($IncludeUsers)  { "$(@($IncludeUsers).Count) user(s)" }
+                                          else { '--' }
+
+                            $ExclScope  = if ($ExcludeUsers -contains 'GuestsOrExternalUsers') { 'Guests; ' } else { '' }
+                            $ExclGroups = $Policy.Conditions.Users.ExcludeGroups
+                            $ExclScope += if ($ExclGroups) { "$(@($ExclGroups).Count) group(s)" } else { 'None' }
+
+                            # Resolve apps
+                            $IncludeApps = $Policy.Conditions.Applications.IncludeApplications
+                            $AppsScope   = if ($IncludeApps -contains 'All') { 'All Cloud Apps' }
+                                           elseif ($IncludeApps -contains 'Office365') { 'Office 365' }
+                                           elseif ($IncludeApps) { "$(@($IncludeApps).Count) app(s)" }
+                                           else { '--' }
+
+                            # Grant controls
+                            $GrantCtrl     = $Policy.GrantControls
+                            $BuiltInCtrl   = if ($GrantCtrl.BuiltInControls) { $GrantCtrl.BuiltInControls -join ', ' } else { '--' }
+                            $Operator      = if ($GrantCtrl.Operator) { $GrantCtrl.Operator } else { '--' }
+
+                            # Session controls
+                            $SessionCtrl   = $Policy.SessionControls
+                            $HasSession    = ($SessionCtrl.SignInFrequency -or $SessionCtrl.PersistentBrowser -or $SessionCtrl.ApplicationEnforcedRestrictions)
+
+                            # Auto-derive Gap/Risk notes
+                            $GapRisk = [System.Collections.ArrayList]::new()
+                            if ($Policy.State -eq 'enabledForReportingButNotEnforced') { $null = $GapRisk.Add('Not enforced -- report-only') }
+                            if ($Policy.State -eq 'disabled')                           { $null = $GapRisk.Add('Policy disabled -- no protection') }
+                            if ($Policy.Conditions.Users.ExcludeGroups.Count -gt 3)     { $null = $GapRisk.Add("Large exclusion ($($Policy.Conditions.Users.ExcludeGroups.Count) groups) -- review") }
+                            if ($Policy.SessionControls.SignInFrequency -and
+                                $Policy.SessionControls.SignInFrequency.Value -ge 7 -and
+                                $Policy.Conditions.Users.IncludeRoles)                  { $null = $GapRisk.Add("Admin session >=$($Policy.SessionControls.SignInFrequency.Value)d -- reduce to 1-4h") }
+                            if ($Policy.Conditions.Users.IncludeUsers -contains 'All' -and
+                                ($Policy.Conditions.Users.ExcludeGroups.Count -gt 0 -or
+                                 $Policy.Conditions.Users.ExcludeUsers.Count -gt 2))    { $null = $GapRisk.Add('Exclusions may leave users unprotected') }
+                            if ($BuiltInCtrl -notcontains 'block' -and
+                                $BuiltInCtrl -notcontains 'mfa' -and
+                                $BuiltInCtrl -notcontains 'compliantDevice')             { $null = $GapRisk.Add('Weak grant control -- no MFA/compliance/block') }
+                            $GapRiskStr = if ($GapRisk.Count -gt 0) { $GapRisk -join '; ' } else { '--' }
+
+                            $caInObj = [ordered] @{
+                                'Policy Name'     = $Policy.DisplayName
+                                'State'           = switch ($Policy.State) {
+                                    'enabled'                             { 'Enabled' }
+                                    'disabled'                            { 'Disabled' }
+                                    'enabledForReportingButNotEnforced'   { 'Report-Only' }
+                                    default                               { $Policy.State }
+                                }
+                                'Users / Groups'  = $UsersScope
+                                'Exclusions'      = $ExclScope
+                                'Applications'    = $AppsScope
+                                'Grant Controls'  = $BuiltInCtrl
+                                'Session'         = if ($HasSession) { 'Yes' } else { 'No' }
+                                'Gap / Risk'      = $GapRiskStr
+                                'Modified'        = if ($Policy.ModifiedDateTime) { ($Policy.ModifiedDateTime).ToString('yyyy-MM-dd') } else { '--' }
+                            }
+                            $CAObj.Add([pscustomobject]$caInObj) | Out-Null
+                        } catch {
+                            Write-PScriboMessage -IsWarning -Message "CA Policy '$($Policy.DisplayName)': $($_.Exception.Message)" 
+                        }
+                    }
+
+                    $null = (& {
+                        if ($HealthCheck.EntraID.ConditionalAccess) {
+                            $null = ($CAObj | Where-Object { $_.State -eq 'Disabled' }     | Set-Style -Style Critical | Out-Null)
+                            $null = ($CAObj | Where-Object { $_.State -eq 'Report-Only' }  | Set-Style -Style Warning  | Out-Null)
+                        }
+                    })
+
+                    $CATableParams = @{ Name = "Conditional Access Policies - $TenantId"; List = $false; ColumnWidths = 18, 10, 10, 10, 10, 12, 6, 18, 6 }
+                    if ($Report.ShowTableCaptions) { $CATableParams['Caption'] = "- $($CATableParams.Name)" }
+                    $CAObj | Table @CATableParams
+
+                    # Store for Excel export
+                    $null = ($script:ExcelSheets['Conditional Access'] = $CAObj)
+
+                    #region Per-Policy Detail (Level 2)
+                    if ($InfoLevel.ConditionalAccess -ge 2) {
+                        foreach ($Policy in ($CAPolicies | Sort-Object DisplayName)) {
+                            try {
+                                Section -Style Heading1 $Policy.DisplayName {
+                                    Paragraph "Logicalis implemented the Conditional Access policy '$($Policy.DisplayName)' with the following configuration."
+                                    BlankLine
+
+                                    $PolicyDetailObj = [System.Collections.ArrayList]::new()
+
+                                    # Platforms
+                                    $Platforms = $Policy.Conditions.Platforms
+                                    $PlatformInclude = if ($Platforms.IncludePlatforms) { $Platforms.IncludePlatforms -join ', ' } else { 'Any' }
+                                    $PlatformExclude = if ($Platforms.ExcludePlatforms) { $Platforms.ExcludePlatforms -join ', ' } else { 'None' }
+
+                                    # Locations
+                                    $Locations = $Policy.Conditions.Locations
+                                    $LocInclude = if ($Locations.IncludeLocations) { $Locations.IncludeLocations -join ', ' } else { 'Any' }
+                                    $LocExclude = if ($Locations.ExcludeLocations) { $Locations.ExcludeLocations -join ', ' } else { 'None' }
+
+                                    # Client apps
+                                    $ClientApps = $Policy.Conditions.ClientAppTypes
+                                    $ClientAppsStr = if ($ClientApps) { $ClientApps -join ', ' } else { 'All' }
+
+                                    # Sign-in risk
+                                    $SignInRisk = if ($Policy.Conditions.SignInRiskLevels) { $Policy.Conditions.SignInRiskLevels -join ', ' } else { 'Not configured' }
+                                    $UserRisk   = if ($Policy.Conditions.UserRiskLevels)   { $Policy.Conditions.UserRiskLevels   -join ', ' } else { 'Not configured' }
+
+                                    $policyDetailInObj = [ordered] @{
+                                        'Policy ID'                  = $Policy.Id
+                                        'State'                      = $Policy.State
+                                        'Platforms (Include)'        = $PlatformInclude
+                                        'Platforms (Exclude)'        = $PlatformExclude
+                                        'Locations (Include)'        = $LocInclude
+                                        'Locations (Exclude)'        = $LocExclude
+                                        'Client App Types'           = $ClientAppsStr
+                                        'Sign-In Risk Levels'        = $SignInRisk
+                                        'User Risk Levels'           = $UserRisk
+                                        'Grant Controls'             = if ($Policy.GrantControls.BuiltInControls) { $Policy.GrantControls.BuiltInControls -join ', ' } else { '--' }
+                                        'Custom Auth Factors'        = if ($Policy.GrantControls.CustomAuthenticationFactors) { $Policy.GrantControls.CustomAuthenticationFactors -join ', ' } else { '--' }
+                                        'Terms of Use Required'      = if ($Policy.GrantControls.TermsOfUse) { $Policy.GrantControls.TermsOfUse -join ', ' } else { 'No' }
+                                        'Sign-In Frequency'          = if ($Policy.SessionControls.SignInFrequency) { "$($Policy.SessionControls.SignInFrequency.Value) $($Policy.SessionControls.SignInFrequency.Type)" } else { 'Not configured' }
+                                        'Persistent Browser Session' = if ($Policy.SessionControls.PersistentBrowser) { $Policy.SessionControls.PersistentBrowser.Mode } else { 'Not configured' }
+                                        'Created'                    = if ($Policy.CreatedDateTime)  { ($Policy.CreatedDateTime).ToString('yyyy-MM-dd HH:mm')  } else { '--' }
+                                        'Last Modified'              = if ($Policy.ModifiedDateTime) { ($Policy.ModifiedDateTime).ToString('yyyy-MM-dd HH:mm') } else { '--' }
+                                    }
+                                    $PolicyDetailObj.Add([pscustomobject]$policyDetailInObj) | Out-Null
+
+                                    $PolicyDetailTableParams = @{ Name = "CA Policy Detail - $($Policy.DisplayName)"; List = $true; ColumnWidths = 40, 60 }
+                    if ($Report.ShowTableCaptions) { $PolicyDetailTableParams['Caption'] = "- $($PolicyDetailTableParams.Name)" }
+                                    $PolicyDetailObj | Table @PolicyDetailTableParams
+                                }
+                            } catch {
+                                Write-PScriboMessage -IsWarning -Message "CA Policy detail '$($Policy.DisplayName)': $($_.Exception.Message)" 
+                            }
+                        }
+                    }
+                    #endregion
+
+                } else {
+                    Paragraph "No Conditional Access policies are configured in tenant $TenantId. This is a critical security gap -- consider enabling Security Defaults or deploying CA policies."
+                    $null = (& {
+                        if ($HealthCheck.EntraID.ConditionalAccess) {
+                            # No CA policies -- flag at document level
+                        }
+                    })
+                }
+
+                #region Named Locations
+                try {
+                    Write-Host "    - Retrieving Named Locations..."
+                    $NamedLocations = Get-MgIdentityConditionalAccessNamedLocation -All -ErrorAction SilentlyContinue
+
+                    if ($NamedLocations) {
+                        Section -Style Heading3 'Named Locations' {
+                            Paragraph "The following Named Locations are configured for use in Conditional Access policies in tenant $TenantId."
+                            BlankLine
+
+                            $LocObj = [System.Collections.ArrayList]::new()
+                            foreach ($Loc in ($NamedLocations | Sort-Object DisplayName)) {
+                                $OdataType = $Loc.AdditionalProperties['@odata.type']
+                                $LocType   = switch ($OdataType) {
+                                    '#microsoft.graph.ipNamedLocation'      { 'IP Ranges' }
+                                    '#microsoft.graph.countryNamedLocation' { 'Countries'  }
+                                    default                                 { $OdataType   }
+                                }
+
+                                # Fix #11 -- expand IP ranges at InfoLevel 2
+                                $Detail = if ($OdataType -eq '#microsoft.graph.ipNamedLocation') {
+                                    $Ranges = $Loc.AdditionalProperties.ipRanges
+                                    if ($Ranges) {
+                                        if ($InfoLevel.ConditionalAccess -ge 2) {
+                                            ($Ranges | ForEach-Object { if ($_.cidrAddress) { $_.cidrAddress } else { $_ } }) -join ', '
+                                        } else {
+                                            "$(@($Ranges).Count) range(s)"
+                                        }
+                                    } else { 'No ranges' }
+                                } elseif ($OdataType -eq '#microsoft.graph.countryNamedLocation') {
+                                    $Countries = $Loc.AdditionalProperties.countriesAndRegions
+                                    if ($Countries) { $Countries -join ', ' } else { '--' }
+                                } else { '--' }
+
+                                $locInObj = [ordered] @{
+                                    'Location Name'     = $Loc.DisplayName
+                                    'Type'              = $LocType
+                                    'Trusted'           = if ($Loc.AdditionalProperties.isTrusted -ne $null) { $Loc.AdditionalProperties.isTrusted } else { 'N/A' }
+                                    'Detail'            = $Detail
+                                    'Created'           = if ($Loc.CreatedDateTime)  { ($Loc.CreatedDateTime).ToString('yyyy-MM-dd')  } else { '--' }
+                                    'Modified'          = if ($Loc.ModifiedDateTime) { ($Loc.ModifiedDateTime).ToString('yyyy-MM-dd') } else { '--' }
+                                }
+                                $LocObj.Add([pscustomobject](ConvertTo-HashToYN $locInObj)) | Out-Null
+                            }
+
+                            $LocTableParams = @{ Name = "Named Locations - $TenantId"; List = $false; ColumnWidths = 22, 14, 10, 30, 12, 12 }
+                    if ($Report.ShowTableCaptions) { $LocTableParams['Caption'] = "- $($LocTableParams.Name)" }
+                            $LocObj | Table @LocTableParams
+
+                            # Store for Excel export
+                            $null = ($script:ExcelSheets['Named Locations'] = $LocObj)
+                        }
+                    }
+                } catch {
+                    Write-AbrSectionError -Section 'Named Locations' -Message "$($_.Exception.Message)" 
+                }
+                #endregion
+
+                #region ACSC E8 Conditional Access Assessment
+                BlankLine
+                Paragraph "ACSC Essential Eight Maturity Level Assessment -- Conditional Access:"
+                BlankLine
+                try {
+                    $Enabled     = @($CAPolicies | Where-Object { $_.State -eq 'enabled' })
+                    $ReportOnly  = @($CAPolicies | Where-Object { $_.State -eq 'enabledForReportingButNotEnforced' })
+                    $Disabled    = @($CAPolicies | Where-Object { $_.State -eq 'disabled' })
+
+                    # MFA for all users (enforced)
+                    $MFAAllEnforced = @($Enabled | Where-Object {
+                        $_.Conditions.Users.IncludeUsers -contains 'All' -and
+                        $_.GrantControls.BuiltInControls -contains 'mfa'
+                    })
+                    # Block legacy auth (enforced)
+                    $LegacyBlocked = @($Enabled | Where-Object {
+                        ($_.Conditions.ClientAppTypes -contains 'exchangeActiveSync' -or $_.Conditions.ClientAppTypes -contains 'other') -and
+                        $_.GrantControls.BuiltInControls -contains 'block'
+                    })
+                    # MFA for admins (enforced)
+                    $MFAAdmins = @($Enabled | Where-Object {
+                        $_.Conditions.Users.IncludeRoles.Count -gt 0 -and
+                        $_.GrantControls.BuiltInControls -contains 'mfa'
+                    })
+                    # Device compliance (enforced)
+                    $DevCompliance = @($Enabled | Where-Object {
+                        $_.GrantControls.BuiltInControls -contains 'compliantDevice'
+                    })
+                    # Auth strength (phishing-resistant)
+                    $PhishResistantCA = @($Enabled | Where-Object {
+                        $_.GrantControls.AuthenticationStrength -ne $null
+                    })
+
+                    $E8CAChecks = @(
+                        [pscustomobject]@{
+                            'ML'     = 'ML1'
+                            'Control'= 'CA policies exist and are enforced'
+                            'Status' = if ($Enabled.Count -gt 0) { '[OK]' } elseif ($ReportOnly.Count -gt 0) { '[WARN]' } else { '[FAIL]' }
+                            'Detail' = "$($Enabled.Count) enforced, $($ReportOnly.Count) report-only, $($Disabled.Count) disabled. $(if($ReportOnly.Count -gt 0){'Report-only policies provide NO protection -- enforce them.'})"
+                        }
+                        [pscustomobject]@{
+                            'ML'     = 'ML1'
+                            'Control'= 'MFA required for all users (enforced)'
+                            'Status' = if ($MFAAllEnforced.Count -gt 0) { '[OK]' } else { '[FAIL]' }
+                            'Detail' = if ($MFAAllEnforced.Count -gt 0) { "$($MFAAllEnforced.Count) enforced CA policy/policies require MFA for all users." } else { 'No enforced CA policy requires MFA for all users. This is a critical gap.' }
+                        }
+                        [pscustomobject]@{
+                            'ML'     = 'ML2'
+                            'Control'= 'Legacy authentication blocked (enforced)'
+                            'Status' = if ($LegacyBlocked.Count -gt 0) { '[OK]' } else { '[FAIL]' }
+                            'Detail' = if ($LegacyBlocked.Count -gt 0) { "$($LegacyBlocked.Count) policy/policies block legacy auth protocols. Password spray risk mitigated." } else { 'No enforced policy blocks legacy authentication. High risk of password spray and brute-force attacks via SMTP/IMAP/POP3.' }
+                        }
+                        [pscustomobject]@{
+                            'ML'     = 'ML2'
+                            'Control'= 'MFA required for admin roles (enforced)'
+                            'Status' = if ($MFAAdmins.Count -gt 0) { '[OK]' } else { '[FAIL]' }
+                            'Detail' = if ($MFAAdmins.Count -gt 0) { "$($MFAAdmins.Count) enforced CA policy/policies target admin roles with MFA." } else { 'No enforced CA policy specifically targets admin roles with MFA. Admins may sign in without MFA.' }
+                        }
+                        [pscustomobject]@{
+                            'ML'     = 'ML2'
+                            'Control'= 'No report-only policies (all enforced)'
+                            'Status' = if ($ReportOnly.Count -eq 0) { '[OK]' } else { '[WARN]' }
+                            'Detail' = if ($ReportOnly.Count -eq 0) { 'No report-only policies detected.' } else { "$($ReportOnly.Count) policy/policies in report-only mode -- these provide ZERO protection. Enforce or remove." }
+                        }
+                        [pscustomobject]@{
+                            'ML'     = 'ML3'
+                            'Control'= 'Device compliance required via CA'
+                            'Status' = if ($DevCompliance.Count -gt 0) { '[OK]' } else { '[WARN]' }
+                            'Detail' = if ($DevCompliance.Count -gt 0) { "$($DevCompliance.Count) policy/policies require device compliance. Non-compliant devices are blocked." } else { 'No CA policy requires device compliance. Unmanaged/non-compliant devices can access resources.' }
+                        }
+                        [pscustomobject]@{
+                            'ML'     = 'ML3'
+                            'Control'= 'Phishing-resistant MFA enforced via Auth Strength'
+                            'Status' = if ($PhishResistantCA.Count -gt 0) { '[OK]' } else { '[FAIL]' }
+                            'Detail' = if ($PhishResistantCA.Count -gt 0) { "$($PhishResistantCA.Count) policy/policies use Authentication Strength to enforce phishing-resistant MFA." } else { 'No CA policy enforces phishing-resistant MFA via Authentication Strength. ACSC ML3 requires phishing-resistant MFA.' }
+                        }
+                    )
+                    New-AbrE8AssessmentTable -Checks $E8CAChecks -Name 'Conditional Access' -TenantId $TenantId
+                    $null = ($script:ExcelSheets['E8 CA Assessment'] = $E8CAChecks)
+                } catch {
+                    Write-AbrSectionError -Section 'E8 CA Assessment' -Message "$($_.Exception.Message)"
+                }
+                #endregion
+
+                #region CIS Baseline Conditional Access Assessment
+                if ($script:IncludeCISBaseline) {
+                    BlankLine
+                    Paragraph "CIS Microsoft 365 Foundations Benchmark Assessment -- Conditional Access:"
+                    BlankLine
+                    try {
+                        $CISCAChecks = @(
+                            [pscustomobject]@{
+                                'CISControl' = '1.1.1'
+                                'Level'      = 'L1'
+                                'Status'     = if ($MFAAllEnforced.Count -gt 0) { '[OK]' } else { '[FAIL]' }
+                                'Detail'     = "Ensure that Conditional Access policies require MFA for all users. $($MFAAllEnforced.Count) enforced policy/policies currently require MFA for all users."
+                            }
+                            [pscustomobject]@{
+                                'CISControl' = '1.1.2'
+                                'Level'      = 'L1'
+                                'Status'     = if ($MFAAdmins.Count -gt 0) { '[OK]' } else { '[FAIL]' }
+                                'Detail'     = "Ensure that Conditional Access policies require MFA for all administrative roles. $($MFAAdmins.Count) enforced policy/policies target admin roles with MFA."
+                            }
+                            [pscustomobject]@{
+                                'CISControl' = '1.3.1'
+                                'Level'      = 'L1'
+                                'Status'     = if ($LegacyBlocked.Count -gt 0) { '[OK]' } else { '[FAIL]' }
+                                'Detail'     = "Ensure legacy authentication is blocked via Conditional Access. $($LegacyBlocked.Count) enforced policy/policies block legacy authentication protocols."
+                            }
+                            [pscustomobject]@{
+                                'CISControl' = '2.1.1'
+                                'Level'      = 'L2'
+                                'Status'     = if ($DevCompliance.Count -gt 0) { '[OK]' } else { '[WARN]' }
+                                'Detail'     = "Ensure device compliance is required via Conditional Access before granting access. $($DevCompliance.Count) policy/policies enforce device compliance."
+                            }
+                            [pscustomobject]@{
+                                'CISControl' = '1.1.9'
+                                'Level'      = 'L1'
+                                'Status'     = if ($ReportOnly.Count -eq 0) { '[OK]' } else { '[WARN]' }
+                                'Detail'     = "Ensure no CA policies are left in report-only mode. $($ReportOnly.Count) policy/policies are in report-only mode (no enforcement)."
+                            }
+                            [pscustomobject]@{
+                                'CISControl' = '1.1.10'
+                                'Level'      = 'L2'
+                                'Status'     = if ($PhishResistantCA.Count -gt 0) { '[OK]' } else { '[WARN]' }
+                                'Detail'     = "Ensure Conditional Access uses Authentication Strength policies for phishing-resistant MFA enforcement. $($PhishResistantCA.Count) policy/policies use Authentication Strength."
+                            }
+                        )
+                        New-AbrCISAssessmentTable -Checks $CISCAChecks -Name 'Conditional Access' -TenantId $TenantId
+                        $null = ($script:ExcelSheets['CIS CA Assessment'] = $CISCAChecks)
+                    } catch {
+                        Write-AbrSectionError -Section 'CIS CA Assessment' -Message "$($_.Exception.Message)"
+                    }
+                }
+                #endregion
+
+            } catch {
+                Write-AbrSectionError -Section 'Conditional Access section' -Message "$($_.Exception.Message)"
+            }
+        } # end Section Conditional Access
+        #endregion
+    }
+
+    end {
+        Show-AbrDebugExecutionTime -End -TitleMessage 'Conditional Access'
+    }
+}

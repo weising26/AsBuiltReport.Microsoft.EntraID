@@ -1,0 +1,69 @@
+{
+    "Report": {
+        "Name": "Microsoft Entra ID As Built Report",
+        "Version": "0.3.0",
+        "Status": "Released",
+        "ShowCoverPageImage": true,
+        "ShowTableOfContents": true,
+        "ShowHeaderFooter": true,
+        "ShowTableCaptions": true
+    },
+    "Options": {
+        "UserPrincipalName": "admin@contoso.onmicrosoft.com",
+        "_comment_KeepSession": "Set KeepSession to true during testing. Set to false for production.",
+        "KeepSession": true,
+        "_comment_DebugLog": "Set DebugLog to true to write a structured debug log file alongside the report.",
+        "DebugLog": false,
+        "_comment_ComplianceFrameworks": "Enable/disable compliance framework assessment sections appended to each relevant section.",
+        "ComplianceFrameworks": {
+            "_comment": "ACSCe8: ACSC Essential Eight ML1-3 | CISBaseline: CIS Microsoft 365 Foundations Benchmark v3.x",
+            "ACSCe8": true,
+            "CISBaseline": true
+        }
+    },
+    "InfoLevel": {
+        "_comment_levels": "0 = Disabled (section excluded entirely) | 1 = Summary only | 2 = Detailed (per-object tables, drill-down)",
+        "_comment_TenantOverview": "1 = Tenant details + licence summary",
+        "TenantOverview": 1,
+        "_comment_TenantSettings": "1 = User permissions + B2B settings + password protection | NEW from AzureADAssessment wiki",
+        "TenantSettings": 1,
+        "_comment_Users": "1 = User statistics summary | 2 = + Per-user account table + Guest detail",
+        "Users": 2,
+        "_comment_Groups": "1 = Group summary | 2 = + Dynamic group membership rules",
+        "Groups": 2,
+        "_comment_MFA": "1 = MFA registration summary | 2 = + Per-user MFA table + Users without MFA + Legacy MFA state",
+        "MFA": 2,
+        "_comment_AuthenticationMethods": "1 = Methods policy overview | 2 = + Authenticator/FIDO2/TAP config + per-user methods",
+        "AuthenticationMethods": 2,
+        "_comment_ConditionalAccess": "1 = CA summary + policy table | 2 = + Per-policy detail + Named Location IP expansion",
+        "ConditionalAccess": 2,
+        "_comment_SSPR": "1 = SSPR registration summary + method config | NEW from AzureADAssessment wiki",
+        "SSPR": 1,
+        "_comment_IdentityProtection": "1 = Risk policy summary + risky user counts | 2 = + Active risky user detail table | NEW",
+        "IdentityProtection": 2,
+        "_comment_Roles": "1 = Role summary + all assignments + GA detail | 2 = + PIM eligible assignments",
+        "Roles": 2,
+        "_comment_Applications": "1 = App Registrations table",
+        "Applications": 1,
+        "_comment_ServicePrincipals": "1 = Enterprise Apps table | 2 = + OAuth2 Grants + App Role Assignments",
+        "ServicePrincipals": 2,
+        "_comment_Devices": "1 = Device summary statistics | 2 = + Per-device inventory table",
+        "Devices": 2,
+        "_comment_Governance": "1 = Access Reviews + Entitlement Mgmt + Terms of Use summary | 2 = + Access Review detail | NEW",
+        "Governance": 2,
+        "_comment_Diagnostics": "1 = Diagnostic settings / log export status | NEW from AzureADAssessment wiki",
+        "Diagnostics": 1
+    },
+    "HealthCheck": {
+        "_comment": "Set to true to enable colour-coded health check indicators (requires -Healthcheck flag on Invoke-AsBuiltReport).",
+        "EntraID": {
+            "MFA": true,
+            "ConditionalAccess": true,
+            "Roles": true,
+            "Applications": true,
+            "Devices": true,
+            "Guests": true,
+            "Groups": true
+        }
+    }
+}

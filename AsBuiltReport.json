@@ -1,0 +1,25 @@
+{
+  "UserFolder": {
+    "Path": "C:\\Users\\WSPAI\\OneDrive - Logicalis Australia\\Documents\\Scripts\\PowerShell\\AsBuilt\\AsBuiltReport.Microsoft.EntraID"
+  },
+  "Company": {
+    "Address": null,
+    "Contact": null,
+    "FullName": null,
+    "ShortName": null,
+    "Phone": null,
+    "Email": null
+  },
+  "Email": {
+    "UseSSL": null,
+    "Server": null,
+    "Body": null,
+    "From": null,
+    "To": null,
+    "Credentials": null,
+    "Port": null
+  },
+  "Report": {
+    "Author": "WSPAI"
+  }
+}
