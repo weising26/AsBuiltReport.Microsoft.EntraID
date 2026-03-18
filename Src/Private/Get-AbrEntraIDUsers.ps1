@@ -8,7 +8,7 @@ function Get-AbrEntraIDUsers {
           - User account details (UPN, type, account status, last sign-in)
           - Guest user inventory
     .NOTES
-        Version:        0.1.1
+        Version:        0.1.20
         Author:         Pai Wei Sing
     #>
     [CmdletBinding()]
@@ -179,7 +179,6 @@ function Get-AbrEntraIDUsers {
                     Paragraph "ACSC Essential Eight Maturity Level Assessment -- User Account Management:"
                     BlankLine
                     try {
-                        $TotalCount    = @($AllUsers).Count
                         $DisabledCount = @($AllUsers | Where-Object { -not $_.AccountEnabled }).Count
                         $GuestCount    = @($AllUsers | Where-Object { $_.UserType -eq 'Guest' }).Count
                         $NeverSignedIn = @($AllUsers | Where-Object {
@@ -196,66 +195,38 @@ function Get-AbrEntraIDUsers {
                             $_.UserType -eq 'Guest' -and $_.AssignedLicenses.Count -gt 0
                         }).Count
 
-                        $E8UserChecks = @(
-                            [pscustomobject]@{
-                                'ML'     = 'ML1'
-                                'Control'= 'Stale/inactive accounts disabled promptly'
-                                'Status' = if ($StaleCount -eq 0 -and $NeverSignedIn -eq 0) { '[OK]' } elseif ($StaleCount -le 3) { '[WARN]' } else { '[FAIL]' }
-                                'Detail' = "$StaleCount enabled member account(s) with no sign-in >90 days. $NeverSignedIn enabled account(s) have never signed in. ACSC ML1: Disable accounts unused for 45+ days."
-                            }
-                            [pscustomobject]@{
-                                'ML'     = 'ML1'
-                                'Control'= 'Disabled accounts exist (access removed)'
-                                'Status' = if ($DisabledCount -gt 0) { '[INFO]' } else { '[OK]' }
-                                'Detail' = "$DisabledCount disabled account(s) found. Verify disabled accounts are reviewed and deleted if no longer required (avoid long-term accumulation)."
-                            }
-                            [pscustomobject]@{
-                                'ML'     = 'ML2'
-                                'Control'= 'Guest accounts reviewed and minimised'
-                                'Status' = if ($GuestCount -eq 0) { '[OK]' } elseif ($GuestCount -le 10) { '[WARN]' } else { '[FAIL]' }
-                                'Detail' = "$GuestCount guest account(s) in tenant. Review all guests -- ensure access is still required, remove inactive guests within 30 days."
-                            }
-                            [pscustomobject]@{
-                                'ML'     = 'ML2'
-                                'Control'= 'Guest accounts have no licences'
-                                'Status' = if ($LicensedGuests -eq 0) { '[OK]' } else { '[WARN]' }
-                                'Detail' = if ($LicensedGuests -eq 0) { 'No guest accounts have licences.' } else { "$LicensedGuests guest account(s) have licences assigned -- review whether this is intentional." }
-                            }
-                            [pscustomobject]@{
-                                'ML'     = 'ML2'
-                                'Control'= 'Accounts unused 45+ days disabled'
-                                'Status' = if ($StaleCount -eq 0) { '[OK]' } elseif ($StaleCount -le 2) { '[WARN]' } else { '[FAIL]' }
-                                'Detail' = "$StaleCount account(s) enabled but inactive >90 days. ACSC ML2 requires accounts unused for 45 days to be disabled. Review and disable/delete promptly."
-                            }
-                            [pscustomobject]@{
-                                'ML'     = 'ML3'
-                                'Control'= 'Privileged users have separate admin accounts'
-                                'Status' = '[INFO]'
-                                'Detail' = 'Verify that admin accounts (Global Admin, etc.) are separate from daily-use accounts -- check if GA UPNs match standard user accounts (dual-use is a ML3 gap)'
-                            }
-                            [pscustomobject]@{
-                                'ML'     = 'ML3'
-                                'Control'= 'No guest accounts hold privileged roles'
-                                'Status' = '[INFO]'
-                                'Detail' = 'Verify in Directory Roles that no Guest accounts are assigned privileged roles. Guests should not hold any elevated permissions.'
-                            }
-                        )
+                        #region ACSC E8 Assessment (definitions from Src/Compliance/ACSC.E8.json)
+                        $_ComplianceVars = @{
+                            'StaleCount' = $StaleCount
+                            'Stale45Count' = $Stale45Count
+                            'DisabledCount' = $DisabledCount
+                            'GuestCount' = $GuestCount
+                            'LicensedGuests' = $LicensedGuests
+                            'GuestAdminCount' = $GuestAdminCount
+                            'NeverSignedIn' = $NeverSignedIn
+                        }
+                        $E8UserChecks = Build-AbrComplianceChecks `
+                            -Definitions (Get-AbrE8Checks -Section 'Users') `
+                            -Framework E8 `
+                            -CallerVariables $_ComplianceVars
                         New-AbrE8AssessmentTable -Checks $E8UserChecks -Name 'User Management' -TenantId $TenantId
-                        $null = ($script:ExcelSheets['E8 User Assessment'] = $E8UserChecks)
+                        # Consolidated into ACSC E8 Assessment sheet
+                    if ($E8UserChecks) { $null = $script:E8AllChecks.AddRange([object[]](@($E8UserChecks | Select-Object @{N='Section';E={'Users'}}, ML, Control, Status, Detail ))) }
+                        #endregion
 
                         if ($script:IncludeCISBaseline) {
                             BlankLine
                             Paragraph "CIS Microsoft 365 Foundations Benchmark Assessment -- User Account Management:"
                             BlankLine
-                            $CISUserChecks = @(
-                                [pscustomobject]@{ 'CISControl' = '1.1.8'; 'Level' = 'L1'; 'Status' = if ($NeverSignedIn -eq 0) {'[OK]'} else {'[WARN]'}; 'Detail' = "Ensure accounts that have never signed in are reviewed and removed. $NeverSignedIn enabled account(s) have never signed in." }
-                                [pscustomobject]@{ 'CISControl' = '6.1.1'; 'Level' = 'L1'; 'Status' = if ($StaleCount -eq 0) {'[OK]'} elseif ($StaleCount -le 3) {'[WARN]'} else {'[FAIL]'}; 'Detail' = "Ensure stale user accounts (inactive >30 days) are disabled or removed. $StaleCount enabled member account(s) have not signed in for >90 days." }
-                                [pscustomobject]@{ 'CISControl' = '6.1.2'; 'Level' = 'L1'; 'Status' = if ($GuestCount -eq 0) {'[OK]'} elseif ($GuestCount -le 10) {'[WARN]'} else {'[FAIL]'}; 'Detail' = "Ensure guest user access is reviewed regularly. $GuestCount guest account(s) in tenant. Review all guests for business justification." }
-                                [pscustomobject]@{ 'CISControl' = '6.1.3'; 'Level' = 'L2'; 'Status' = if ($LicensedGuests -eq 0) {'[OK]'} else {'[WARN]'}; 'Detail' = "Ensure guest accounts do not have unnecessary licences. $LicensedGuests guest account(s) have licences assigned." }
-                                [pscustomobject]@{ 'CISControl' = '1.1.2'; 'Level' = 'L1'; 'Status' = '[INFO]'; 'Detail' = "Ensure privileged users have separate dedicated admin accounts. Verify GA and other admin UPNs are not used for daily activities." }
-                            )
+                            #region CIS Assessment (definitions from Src/Compliance/CIS.M365.json)
+                            $CISUserChecks = Build-AbrComplianceChecks `
+                                -Definitions (Get-AbrCISChecks -Section 'Users') `
+                                -Framework CIS `
+                                -CallerVariables $_ComplianceVars
                             New-AbrCISAssessmentTable -Checks $CISUserChecks -Name 'User Management' -TenantId $TenantId
-                            $null = ($script:ExcelSheets['CIS User Assessment'] = $CISUserChecks)
+                            # Consolidated into CIS Assessment sheet
+                    if ($CISUserChecks) { $null = $script:CISAllChecks.AddRange([object[]](@($CISUserChecks | Select-Object @{N='Section';E={'Users'}}, CISControl, Level, Status, Detail ))) }
+                            #endregion
                         }
                     } catch {
                         Write-AbrSectionError -Section 'E8 Users Assessment' -Message "$($_.Exception.Message)"

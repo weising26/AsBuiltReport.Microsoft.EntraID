@@ -3,7 +3,7 @@ function Get-AbrEntraIDApplications {
     .SYNOPSIS
     Documents Entra ID App Registrations and Enterprise Applications (Service Principals).
     .NOTES
-        Version:        0.1.1
+        Version:        0.1.20
         Author:         Pai Wei Sing
     #>
     [CmdletBinding()]
@@ -120,11 +120,9 @@ function Get-AbrEntraIDApplications {
                     Paragraph "ACSC Essential Eight Maturity Level Assessment -- Application Registrations:"
                     BlankLine
                     try {
-                        $TotalApps       = @($Apps).Count
                         $ExpiredSecrets  = @($AppObj | Where-Object { $_.'Secret Status' -like '*EXPIRED*' }).Count
                         $ExpiringSecrets = @($AppObj | Where-Object { $_.'Secret Status' -like 'Expiring*' }).Count
                         $MultiTenant     = @($AppObj | Where-Object { $_.'Sign-In Audience' -like '*All*' }).Count
-                        $NoSecretCert    = @($AppObj | Where-Object { $_.'Secret Status' -eq 'No Secrets' -and $_.'Certificate Status' -eq 'No Certificates' }).Count
 
                         # Check for secrets older than 12 months (ML3)
                         $Now = Get-Date
@@ -142,60 +140,39 @@ function Get-AbrEntraIDApplications {
                             }
                         }
 
-                        $E8AppChecks = @(
-                            [pscustomobject]@{
-                                'ML'     = 'ML1'
-                                'Control'= 'No app registrations with expired secrets'
-                                'Status' = if ($ExpiredSecrets -eq 0) { '[OK]' } else { '[FAIL]' }
-                                'Detail' = if ($ExpiredSecrets -eq 0) { 'No app registrations have expired secrets.' } else { "$ExpiredSecrets app(s) have expired secrets -- applications using expired secrets will fail authentication. Rotate immediately." }
-                            }
-                            [pscustomobject]@{
-                                'ML'     = 'ML1'
-                                'Control'= 'App secrets not expiring within 30 days'
-                                'Status' = if ($ExpiringSecrets -eq 0) { '[OK]' } else { '[WARN]' }
-                                'Detail' = if ($ExpiringSecrets -eq 0) { 'No app secrets expiring within 30 days.' } else { "$ExpiringSecrets app(s) have secrets expiring within 30 days -- schedule rotation before expiry to avoid outages." }
-                            }
-                            [pscustomobject]@{
-                                'ML'     = 'ML2'
-                                'Control'= 'Multi-tenant apps minimised'
-                                'Status' = if ($MultiTenant -eq 0) { '[OK]' } elseif ($MultiTenant -le 2) { '[WARN]' } else { '[FAIL]' }
-                                'Detail' = if ($MultiTenant -eq 0) { 'No multi-tenant app registrations.' } else { "$MultiTenant app(s) are multi-tenant (Sign-In Audience = All). Multi-tenant apps accept tokens from any Azure AD tenant -- review each for business justification." }
-                            }
-                            [pscustomobject]@{
-                                'ML'     = 'ML2'
-                                'Control'= 'App registrations use secrets OR certificates'
-                                'Status' = if ($NoSecretCert -eq 0) { '[OK]' } else { '[WARN]' }
-                                'Detail' = if ($NoSecretCert -eq 0) { 'All app registrations have credentials configured.' } else { "$NoSecretCert app(s) have no secrets or certificates -- verify these are service-to-service apps that use managed identities or other credential methods." }
-                            }
-                            [pscustomobject]@{
-                                'ML'     = 'ML3'
-                                'Control'= 'App secrets rotated within 12 months'
-                                'Status' = if ($OldSecrets -eq 0) { '[OK]' } else { '[FAIL]' }
-                                'Detail' = if ($OldSecrets -eq 0) { 'All app secrets are within 12-month rotation window.' } else { "$OldSecrets app(s) have secrets with lifetime >12 months. ACSC ML3 requires credentials to be rotated at least annually." }
-                            }
-                            [pscustomobject]@{
-                                'ML'     = 'ML3'
-                                'Control'= 'Prefer certificates over client secrets'
-                                'Status' = '[INFO]'
-                                'Detail' = 'Where possible, use certificate credentials instead of client secrets for app registrations -- certificates are harder to exfiltrate and support hardware-backed storage'
-                            }
-                        )
+                        #region ACSC E8 Assessment (definitions from Src/Compliance/ACSC.E8.json)
+                        $_ComplianceVars = @{
+                            'ExpiredSecrets' = $ExpiredSecrets
+                            'ExpiringSecrets' = $ExpiringSecrets
+                            'OldSecrets' = $OldSecrets
+                            'MultiTenant' = $MultiTenant
+                            'NoCredentialApps' = $NoCredentialApps
+                            'CertOnlyApps' = $CertOnlyApps
+                            'SecretOnlyApps' = $SecretOnlyApps
+                            'CertAppCount' = $CertAppCount
+                        }
+                        $E8AppChecks = Build-AbrComplianceChecks `
+                            -Definitions (Get-AbrE8Checks -Section 'Applications') `
+                            -Framework E8 `
+                            -CallerVariables $_ComplianceVars
                         New-AbrE8AssessmentTable -Checks $E8AppChecks -Name 'App Registrations' -TenantId $TenantId
-                        $null = ($script:ExcelSheets['E8 Apps Assessment'] = $E8AppChecks)
+                        # Consolidated into ACSC E8 Assessment sheet
+                    if ($E8AppChecks) { $null = $script:E8AllChecks.AddRange([object[]](@($E8AppChecks | Select-Object @{N='Section';E={'Applications'}}, ML, Control, Status, Detail ))) }
+                        #endregion
 
                         if ($script:IncludeCISBaseline) {
                             BlankLine
                             Paragraph "CIS Microsoft 365 Foundations Benchmark Assessment -- Application Registrations:"
                             BlankLine
-                            $CISAppChecks = @(
-                                [pscustomobject]@{ 'CISControl' = '8.1.1'; 'Level' = 'L1'; 'Status' = if ($ExpiredSecrets -eq 0) {'[OK]'} else {'[FAIL]'}; 'Detail' = "Ensure app registration credentials (secrets/certificates) are not expired. $ExpiredSecrets app(s) have expired credentials." }
-                                [pscustomobject]@{ 'CISControl' = '8.1.2'; 'Level' = 'L1'; 'Status' = if ($ExpiringSecrets -eq 0) {'[OK]'} else {'[WARN]'}; 'Detail' = "Ensure app credentials are rotated before expiry. $ExpiringSecrets app(s) have credentials expiring within 30 days." }
-                                [pscustomobject]@{ 'CISControl' = '8.1.3'; 'Level' = 'L2'; 'Status' = if ($OldSecrets -eq 0) {'[OK]'} else {'[FAIL]'}; 'Detail' = "Ensure app credentials are not older than 12 months. $OldSecrets app(s) have credentials older than 12 months." }
-                                [pscustomobject]@{ 'CISControl' = '8.1.4'; 'Level' = 'L2'; 'Status' = if ($MultiTenant -eq 0) {'[OK]'} elseif ($MultiTenant -le 2) {'[WARN]'} else {'[FAIL]'}; 'Detail' = "Ensure multi-tenant application registrations are minimised and reviewed. $MultiTenant multi-tenant app(s) registered." }
-                                [pscustomobject]@{ 'CISControl' = '8.2.1'; 'Level' = 'L1'; 'Status' = '[INFO]'; 'Detail' = "Ensure admin consent is required for OAuth app permissions (no user-level consent for high-privilege scopes). Review OAuth2 Grants section for AllPrincipals admin-consented grants." }
-                            )
+                            #region CIS Assessment (definitions from Src/Compliance/CIS.M365.json)
+                            $CISAppChecks = Build-AbrComplianceChecks `
+                                -Definitions (Get-AbrCISChecks -Section 'Applications') `
+                                -Framework CIS `
+                                -CallerVariables $_ComplianceVars
                             New-AbrCISAssessmentTable -Checks $CISAppChecks -Name 'App Registrations' -TenantId $TenantId
-                            $null = ($script:ExcelSheets['CIS Apps Assessment'] = $CISAppChecks)
+                            # Consolidated into CIS Assessment sheet
+                    if ($CISAppChecks) { $null = $script:CISAllChecks.AddRange([object[]](@($CISAppChecks | Select-Object @{N='Section';E={'Applications'}}, CISControl, Level, Status, Detail ))) }
+                            #endregion
                         }
                     } catch {
                         Write-AbrSectionError -Section 'E8 Apps Assessment' -Message "$($_.Exception.Message)"

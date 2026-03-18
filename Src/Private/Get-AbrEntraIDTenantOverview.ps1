@@ -9,7 +9,7 @@ function Get-AbrEntraIDTenantOverview {
           - Security defaults status
           - Password policy configuration
     .NOTES
-        Version:        0.1.0
+        Version:        0.1.20
         Author:         Pai Wei Sing
     #>
     [CmdletBinding()]
@@ -32,22 +32,26 @@ function Get-AbrEntraIDTenantOverview {
             BlankLine
 
             try {
-                $Org = Get-MgOrganization -ErrorAction Stop | Select-Object -First 1
+                # Use direct REST to avoid MissingApiVersionParameter on Graph SDK v2.28
+                $OrgResp = Invoke-MgGraphRequest -Method GET `
+                    -Uri 'https://graph.microsoft.com/v1.0/organization?$select=id,displayName,verifiedDomains,countryLetterCode,preferredLanguage,createdDateTime,tenantType' `
+                    -ErrorAction Stop
+                $Org = if ($OrgResp.value) { $OrgResp.value[0] } else { $OrgResp }
 
                 #region Tenant Details
                 $TenantObj = [System.Collections.ArrayList]::new()
-                $DefaultDomain = ($Org.VerifiedDomains | Where-Object { $_.IsDefault }).Name
-                $Domains       = ($Org.VerifiedDomains | ForEach-Object { $_.Name }) -join ', '
+                $DefaultDomain = ($Org.verifiedDomains | Where-Object { $_.IsDefault }).Name
+                $Domains       = ($Org.verifiedDomains | ForEach-Object { $_.Name }) -join ', '
 
                 $tenantInObj = [ordered] @{
-                    'Tenant Name'          = $Org.DisplayName
-                    'Tenant ID'            = $Org.Id
+                    'Tenant Name'          = $Org.displayName
+                    'Tenant ID'            = $Org.id
                     'Default Domain'       = $DefaultDomain
                     'Verified Domains'     = $Domains
-                    'Country / Region'     = if ($Org.CountryLetterCode) { $Org.CountryLetterCode } else { '--' }
-                    'Preferred Language'   = if ($Org.PreferredLanguage)  { $Org.PreferredLanguage  } else { '--' }
-                    'Created Date'         = if ($Org.CreatedDateTime)    { ($Org.CreatedDateTime).ToString('yyyy-MM-dd') } else { '--' }
-                    'Tenant Type'          = if ($Org.TenantType)         { $Org.TenantType         } else { 'AAD' }
+                    'Country / Region'     = if ($Org.countryLetterCode) { $Org.countryLetterCode } else { '--' }
+                    'Preferred Language'   = if ($Org.preferredLanguage)  { $Org.preferredLanguage  } else { '--' }
+                    'Created Date'         = if ($Org.createdDateTime)    { ($Org.createdDateTime).ToString('yyyy-MM-dd') } else { '--' }
+                    'Tenant Type'          = if ($Org.tenantType)         { $Org.tenantType         } else { 'AAD' }
                 }
                 $TenantObj.Add([pscustomobject](ConvertTo-HashToYN $tenantInObj)) | Out-Null
 

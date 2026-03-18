@@ -83,28 +83,87 @@ function Get-AbrEntraIDGovernance {
                 # ACSC + CIS
                 BlankLine
                 $HasReviews = ($AllReviews -and @($AllReviews).Count -gt 0)
+
+                # Privileged role reviews detection
+                $HasPrivRoleReviews = $false
+                $PrivRoleReviewDetail = 'No access reviews found targeting privileged directory roles.'
+                if ($HasReviews) {
+                    foreach ($Rev in $AllReviews) {
+                        $isRoleReview = $false
+                        try {
+                            $scope = $Rev.Scope.AdditionalProperties
+                            if ($scope -and ($scope['principalScopes'] -or $scope['resourceScopes'])) { $isRoleReview = $true }
+                        } catch {}
+                        if ($Rev.DisplayName -match 'admin|role|privileged|global|GA') { $isRoleReview = $true }
+                        if ($isRoleReview) { $HasPrivRoleReviews = $true; break }
+                    }
+                    if ($HasPrivRoleReviews) { $PrivRoleReviewDetail = "Privileged role review(s) detected. Verify targets include Global Admin and other sensitive roles. [OK]" }
+                    else { $PrivRoleReviewDetail = "No reviews appear to target privileged roles. Create access reviews for Global Admin, Privileged Role Admin, etc. [WARN]" }
+                }
+
+                # PIM approval checks for GA and PRA
+                $GAApprovalRequired = $false;  $GAApprovalState  = 'Not verified (PIM data unavailable)'
+                $PRAApprovalRequired = $false; $PRAApprovalState = 'Not verified (PIM data unavailable)'
+                try {
+                    $GARoleId  = '62e90394-69f5-4237-9190-012177145e10'  # Global Administrator
+                    $PRARoleId = 'e8611ab8-c189-46e8-94e1-60213ab1f814'  # Privileged Role Administrator
+                    foreach ($RoleId in @($GARoleId, $PRARoleId)) {
+                        $PolicyAssign = Invoke-MgGraphRequest -Method GET `
+                            -Uri "https://graph.microsoft.com/v1.0/policies/roleManagementPolicyAssignments?`$filter=scopeId eq '/' and scopeType eq 'DirectoryRole' and roleDefinitionId eq '$RoleId'" `
+                            -ErrorAction SilentlyContinue
+                        if ($PolicyAssign -and $PolicyAssign.value -and $PolicyAssign.value.Count -gt 0) {
+                            $PolicyId = $PolicyAssign.value[0].policyId
+                            $Rules = Invoke-MgGraphRequest -Method GET `
+                                -Uri "https://graph.microsoft.com/v1.0/policies/roleManagementPolicies/$PolicyId/rules" `
+                                -ErrorAction SilentlyContinue
+                            if ($Rules -and $Rules.value) {
+                                $ApprovalRule = $Rules.value | Where-Object { $_.'@odata.type' -like '*approvalRule*' }
+                                $IsRequired = ($ApprovalRule -and $ApprovalRule.setting.isApprovalRequired -eq $true)
+                                if ($RoleId -eq $GARoleId)  { $GAApprovalRequired  = $IsRequired; $GAApprovalState  = if ($IsRequired) { 'Approval required [OK]' } else { 'No approval required [WARN]' } }
+                                if ($RoleId -eq $PRARoleId) { $PRAApprovalRequired = $IsRequired; $PRAApprovalState = if ($IsRequired) { 'Approval required [OK]' } else { 'No approval required [WARN]' } }
+                            }
+                        }
+                    }
+                } catch {
+                    Write-AbrDebugLog "PIM approval check skipped: $($_.Exception.Message)" 'WARN' 'GOVERNANCE'
+                }
                 if ($script:IncludeACSCe8) {
                     Paragraph "ACSC Essential Eight Maturity Level Assessment -- Access Reviews:"
                     BlankLine
-                    $E8ARChecks = @(
-                        [pscustomobject]@{ 'ML'='ML2'; 'Control'='Access Reviews configured';              'Status'=if($HasReviews){'[OK]'}else{'[FAIL]'}; 'Detail'=if($HasReviews){"$(@($AllReviews).Count) access review definition(s) configured."}else{'No access reviews configured. Create access reviews for privileged roles and guest users.'} }
-                        [pscustomobject]@{ 'ML'='ML2'; 'Control'='Privileged role reviews exist';         'Status'='[INFO]'; 'Detail'='Verify that access reviews specifically target privileged directory roles (Global Admin, Privileged Role Admin, etc.)' }
-                        [pscustomobject]@{ 'ML'='ML3'; 'Control'='Reviews are recurring and auto-apply';  'Status'=if($HasReviews -and $RecurringReviews -gt 0){'[OK]'}elseif($HasReviews){'[WARN]'}else{'[FAIL]'}; 'Detail'=if($HasReviews){"$RecurringReviews recurring review(s). Ensure auto-apply is enabled so denied access is removed automatically."}else{'Configure recurring access reviews with auto-apply enabled.'} }
-                        [pscustomobject]@{ 'ML'='ML3'; 'Control'='Guest access reviewed regularly';      'Status'='[INFO]'; 'Detail'='Verify a recurring access review covers all guest users to ensure external access is still required and appropriate.' }
-                    )
+                    #region ACSC E8 Assessment (definitions from Src/Compliance/ACSC.E8.json)
+                    $_ComplianceVars = @{
+                        'HasReviews'          = $HasReviews
+                        'RecurringReviews'    = $RecurringReviews
+                        'ReviewCount'         = $ReviewCount
+                        'HasPrivRoleReviews'  = $HasPrivRoleReviews
+                        'PrivRoleReviewDetail'= $PrivRoleReviewDetail
+                        'GAApprovalRequired'  = $GAApprovalRequired
+                        'GAApprovalState'     = $GAApprovalState
+                        'PRAApprovalRequired' = $PRAApprovalRequired
+                        'PRAApprovalState'    = $PRAApprovalState
+                    }
+                    $E8ARChecks = Build-AbrComplianceChecks `
+                        -Definitions (Get-AbrE8Checks -Section 'Governance') `
+                        -Framework E8 `
+                        -CallerVariables $_ComplianceVars
                     New-AbrE8AssessmentTable -Checks $E8ARChecks -Name 'Access Reviews' -TenantId $TenantId
-                    $null = ($script:ExcelSheets['E8 Access Reviews'] = $E8ARChecks)
+                    # Consolidated into ACSC E8 Assessment sheet
+                    if ($E8ARChecks) { $null = $script:E8AllChecks.AddRange([object[]](@($E8ARChecks | Select-Object @{N='Section';E={'Governance'}}, ML, Control, Status, Detail ))) }
+                    #endregion
                 }
                 if ($script:IncludeCISBaseline) {
                     BlankLine
                     Paragraph "CIS Microsoft 365 Foundations Benchmark Assessment -- Access Reviews:"
                     BlankLine
-                    $CISARChecks = @(
-                        [pscustomobject]@{ 'CISControl'='5.3.1'; 'Level'='L2'; 'Status'=if($HasReviews){'[OK]'}else{'[FAIL]'}; 'Detail'="Ensure access reviews are configured for privileged roles and guest access. $(@($AllReviews).Count) review(s) configured." }
-                        [pscustomobject]@{ 'CISControl'='5.3.2'; 'Level'='L2'; 'Status'=if($HasReviews -and $RecurringReviews -gt 0){'[OK]'}elseif($HasReviews){'[WARN]'}else{'[FAIL]'}; 'Detail'="Ensure access reviews are recurring. $RecurringReviews recurring review(s) configured." }
-                    )
+                    #region CIS Assessment (definitions from Src/Compliance/CIS.M365.json)
+                    $CISARChecks = Build-AbrComplianceChecks `
+                        -Definitions (Get-AbrCISChecks -Section 'Governance') `
+                        -Framework CIS `
+                        -CallerVariables $_ComplianceVars
                     New-AbrCISAssessmentTable -Checks $CISARChecks -Name 'Access Reviews' -TenantId $TenantId
-                    $null = ($script:ExcelSheets['CIS Access Reviews'] = $CISARChecks)
+                    # Consolidated into CIS Assessment sheet
+                    if ($CISARChecks) { $null = $script:CISAllChecks.AddRange([object[]](@($CISARChecks | Select-Object @{N='Section';E={'Governance'}}, CISControl, Level, Status, Detail ))) }
+                    #endregion
                 }
             }
             #endregion

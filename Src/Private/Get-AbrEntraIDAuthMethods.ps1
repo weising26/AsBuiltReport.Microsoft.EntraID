@@ -12,7 +12,7 @@ function Get-AbrEntraIDAuthMethods {
           - Microsoft Authenticator policy (number matching, additional context)
           - Password policy (smart lockout)
     .NOTES
-        Version:        0.1.0
+        Version:        0.1.20
         Author:         Pai Wei Sing
     #>
     [CmdletBinding()]
@@ -37,23 +37,47 @@ function Get-AbrEntraIDAuthMethods {
                 Write-Host "    - Retrieving Authentication Methods Policy..."
                 $AuthPolicy = Get-MgPolicyAuthenticationMethodPolicy -ErrorAction Stop
 
+                # Detect system-preferred MFA setting (systemCredentialPreferences)
+                $SystemPreferredMfaEnabled = $false
+                $SystemPreferredMfaState   = 'Not configured'
+                try {
+                    $SysPref = Invoke-MgGraphRequest -Method GET `
+                        -Uri 'https://graph.microsoft.com/beta/policies/authenticationMethodsPolicy' `
+                        -ErrorAction SilentlyContinue
+                    if ($SysPref -and $SysPref.systemCredentialPreferences) {
+                        $state = $SysPref.systemCredentialPreferences.state
+                        $SystemPreferredMfaEnabled = ($state -eq 'enabled')
+                        $SystemPreferredMfaState   = if ($SystemPreferredMfaEnabled) { 'Enabled [OK]' } else { "Disabled [$state] -- [WARN] Enable so users are always prompted for their strongest method" }
+                    }
+                } catch {
+                    $SystemPreferredMfaState = 'Unable to retrieve (requires beta endpoint)'
+                }
+
                 if ($AuthPolicy -and $AuthPolicy.AuthenticationMethodConfigurations) {
 
-                    $PolicyObj = [System.Collections.ArrayList]::new()
+                    # Security classification for each method -- drives the Security Rating column
+                # and the HealthCheck colour-coding. Kept in one place so updating is easy.
+                $MethodMeta = @{
+                    'microsoftAuthenticator' = @{ Name = 'Microsoft Authenticator';      Rating = 'Strong';               Recommendation = 'Enable -- strong MFA, supports number matching to prevent push-fatigue attacks.' }
+                    'fido2'                  = @{ Name = 'FIDO2 Security Keys';          Rating = 'Phishing-Resistant';   Recommendation = 'Enable -- phishing-resistant, highest assurance. Required for ACSC E8 ML3.' }
+                    'x509Certificate'        = @{ Name = 'Certificate-Based Auth (CBA)'; Rating = 'Phishing-Resistant';   Recommendation = 'Enable if PKI infrastructure exists -- phishing-resistant, meets E8 ML3.' }
+                    'temporaryAccessPass'    = @{ Name = 'Temporary Access Pass (TAP)';  Rating = 'Strong (Temporary)';   Recommendation = 'Enable -- time-limited bootstrap token. Restrict to admins via group target.' }
+                    'softwareOath'           = @{ Name = 'Software OATH Tokens';         Rating = 'Moderate';             Recommendation = 'Acceptable -- TOTP is stronger than SMS but weaker than Authenticator push.' }
+                    'hardwareOath'           = @{ Name = 'Hardware OATH Tokens';         Rating = 'Moderate';             Recommendation = 'Acceptable -- physical TOTP token. Consider FIDO2 keys as a superior alternative.' }
+                    'email'                  = @{ Name = 'Email OTP';                    Rating = 'WEAK -- Disable';      Recommendation = 'DISABLE -- email is not a secure second factor. Email accounts are frequently compromised.' }
+                    'sms'                    = @{ Name = 'SMS (Text Message)';           Rating = 'WEAK -- Disable';      Recommendation = 'DISABLE -- susceptible to SIM-swap and SS7 interception attacks.' }
+                    'voice'                  = @{ Name = 'Voice Call';                   Rating = 'WEAK -- Disable';      Recommendation = 'DISABLE -- same attack surface as SMS; voice calls can be intercepted or social-engineered.' }
+                    'qrCodePin'              = @{ Name = 'QR Code + PIN';                 Rating = 'Moderate';             Recommendation = 'Limited availability -- designed for frontline workers without personal devices. Restrict scope carefully.' }
+                    'windowsHelloForBusiness'= @{ Name = 'Windows Hello for Business';   Rating = 'Phishing-Resistant';   Recommendation = 'Enable -- phishing-resistant biometric/PIN tied to device. Meets E8 ML3.' }
+                }
+
+                $PolicyObj = [System.Collections.ArrayList]::new()
                     foreach ($Method in ($AuthPolicy.AuthenticationMethodConfigurations | Sort-Object Id)) {
                         $State = $Method.State
-                        $MethodName = switch ($Method.Id) {
-                            'microsoftAuthenticator'      { 'Microsoft Authenticator'       }
-                            'sms'                         { 'SMS (Text Message)'            }
-                            'temporaryAccessPass'         { 'Temporary Access Pass (TAP)'   }
-                            'fido2'                       { 'FIDO2 Security Keys'           }
-                            'x509Certificate'             { 'Certificate-Based Auth (CBA)'  }
-                            'softwareOath'                { 'Software OATH Tokens'          }
-                            'voice'                       { 'Voice Call'                    }
-                            'email'                       { 'Email OTP'                     }
-                            'hardwareOath'                { 'Hardware OATH Tokens'          }
-                            default                       { $Method.Id                      }
-                        }
+                        $Meta  = if ($MethodMeta.ContainsKey($Method.Id)) { $MethodMeta[$Method.Id] } else { $null }
+                        $MethodName    = if ($Meta) { $Meta.Name           } else { $Method.Id }
+                        $SecurityRating = if ($Meta) { $Meta.Rating        } else { 'Unknown'  }
+                        $Recommendation = if ($Meta) { $Meta.Recommendation } else { 'Review this method and assess necessity.' }
 
                         # Determine target scope
                         $IncludeTargets = if ($Method.AdditionalProperties.includeTargets) {
@@ -64,25 +88,127 @@ function Get-AbrEntraIDAuthMethods {
 
                         $policyInObj = [ordered] @{
                             'Authentication Method'  = $MethodName
-                            'State'                  = $State
+                            'State'                  = if ($State -eq 'enabled') { 'Enabled' } else { 'Disabled' }
+                            'Security Rating'        = $SecurityRating
                             'Scope / Targets'        = $IncludeTargets
+                            'Recommendation'         = $Recommendation
                         }
                         $PolicyObj.Add([pscustomobject]$policyInObj) | Out-Null
                     }
 
                     $null = (& {
                         if ($HealthCheck.EntraID.MFA) {
-                            $null = ($PolicyObj | Where-Object { $_.State -eq 'enabled' -and $_.'Authentication Method' -in @('SMS (Text Message)', 'Voice Call') } | Set-Style -Style Warning | Out-Null)
-                            $null = ($PolicyObj | Where-Object { $_.State -eq 'disabled' -and $_.'Authentication Method' -in @('Microsoft Authenticator', 'FIDO2 Security Keys') } | Set-Style -Style Warning | Out-Null)
+                            # Weak methods enabled = Warning (orange)
+                            $null = ($PolicyObj | Where-Object {
+                                $_.State -eq 'Enabled' -and $_.'Security Rating' -like 'WEAK*'
+                            } | Set-Style -Style Warning | Out-Null)
+                            # Strong/phishing-resistant methods disabled = Warning
+                            $null = ($PolicyObj | Where-Object {
+                                $_.State -eq 'Disabled' -and $_.'Security Rating' -in @('Strong','Phishing-Resistant')
+                            } | Set-Style -Style Warning | Out-Null)
+                            # Phishing-resistant methods enabled = OK (green)
+                            $null = ($PolicyObj | Where-Object {
+                                $_.State -eq 'Enabled' -and $_.'Security Rating' -eq 'Phishing-Resistant'
+                            } | Set-Style -Style OK | Out-Null)
                         }
                     })
 
-                    $PolicyTableParams = @{ Name = "Authentication Methods Policy - $TenantId"; List = $false; ColumnWidths = 40, 30, 30 }
+                    # ColumnWidths: Method(22) + State(10) + Rating(18) + Scope(12) + Recommendation(38) = 100
+                    $PolicyTableParams = @{ Name = "Authentication Methods Policy - $TenantId"; List = $false; ColumnWidths = 22, 10, 18, 12, 38 }
                     if ($Report.ShowTableCaptions) { $PolicyTableParams['Caption'] = "- $($PolicyTableParams.Name)" }
                     $PolicyObj | Table @PolicyTableParams
 
                     # Store for Excel export
                     $null = ($script:ExcelSheets['Auth Methods Policy'] = $PolicyObj)
+
+                    #region ACSC E8 + CIS Authentication Methods Assessment
+                    $null = (& { if ($script:IncludeACSCe8) {
+                        BlankLine
+                        Paragraph "ACSC Essential Eight Maturity Level Assessment -- Authentication Methods:"
+                        BlankLine
+                    }})
+                    $null = (& { if ($script:IncludeCISBaseline) {
+                        BlankLine
+                        Paragraph "CIS Microsoft 365 Foundations Benchmark Assessment -- Authentication Methods:"
+                        BlankLine
+                    }})
+
+                    # Derive compliance check variables from $PolicyObj
+                    $StrongMethodCount     = if ($PolicyObj) { @($PolicyObj | Where-Object { $_.'Security Rating' -in @('Strong','Strong (Temporary)','Phishing-Resistant') -and $_.State -eq 'Enabled' }).Count } else { 0 }
+                    $AuthenticatorEnabled  = ($PolicyObj | Where-Object { $_.'Authentication Method' -eq 'Microsoft Authenticator' -and $_.State -eq 'Enabled' }) -ne $null
+                    $AuthenticatorState    = if ($AuthenticatorEnabled) { 'Enabled' } else { 'Disabled' }
+                    $SmsEnabled            = ($PolicyObj | Where-Object { $_.'Authentication Method' -eq 'SMS (Text Message)'     -and $_.State -eq 'Enabled' }) -ne $null
+                    $VoiceEnabled          = ($PolicyObj | Where-Object { $_.'Authentication Method' -eq 'Voice Call'             -and $_.State -eq 'Enabled' }) -ne $null
+                    $EmailOtpEnabled       = ($PolicyObj | Where-Object { $_.'Authentication Method' -eq 'Email OTP'              -and $_.State -eq 'Enabled' }) -ne $null
+                    $Fido2Enabled          = ($PolicyObj | Where-Object { $_.'Authentication Method' -eq 'FIDO2 Security Keys'    -and $_.State -eq 'Enabled' }) -ne $null
+                    $CbaEnabled            = ($PolicyObj | Where-Object { $_.'Authentication Method' -eq 'Certificate-Based Auth (CBA)' -and $_.State -eq 'Enabled' }) -ne $null
+                    $SmsState              = if ($SmsEnabled)      { 'Enabled' }  else { 'Disabled' }
+                    $VoiceState            = if ($VoiceEnabled)    { 'Enabled' }  else { 'Disabled' }
+                    $EmailOtpState         = if ($EmailOtpEnabled) { 'Enabled' }  else { 'Disabled' }
+                    $Fido2State            = if ($Fido2Enabled)    { 'Enabled' }  else { 'Disabled' }
+                    $CbaState              = if ($CbaEnabled)      { 'Enabled' }  else { 'Disabled' }
+
+                    # Number matching
+                    $NumberMatchEnabled = $false; $NumberMatchState = 'Not Configured'
+                    try {
+                        $AuthPol2 = Get-MgPolicyAuthenticationMethodPolicyAuthenticationMethodConfiguration `
+                            -AuthenticationMethodConfigurationId 'microsoftAuthenticator' -ErrorAction SilentlyContinue
+                        if ($AuthPol2) {
+                            $nmState = $AuthPol2.AdditionalProperties.featureSettings.numberMatchingRequiredState.state
+                            $NumberMatchEnabled = ($nmState -eq 'enabled')
+                            $NumberMatchState   = if ($NumberMatchEnabled) { 'Enabled' } else { if ($nmState) { $nmState } else { 'Not Configured' } }
+                        }
+                    } catch {}
+
+                    # System-preferred MFA
+                    $SystemPreferredMfaEnabled = $false; $SystemPreferredMfaState = 'Not Configured'
+                    try {
+                        $RegEnf = $AuthPolicy.AdditionalProperties.registrationEnforcement
+                        if ($RegEnf) {
+                            $sp = $RegEnf.authenticationMethodsRegistrationCampaign.state
+                            $SystemPreferredMfaEnabled = ($sp -eq 'enabled')
+                            $SystemPreferredMfaState   = if ($SystemPreferredMfaEnabled) { 'Enabled [OK]' } else { 'Disabled [WARN]' }
+                        }
+                    } catch {}
+
+                    $_ComplianceVars = @{
+                        'StrongMethodCount'         = $StrongMethodCount
+                        'AuthenticatorEnabled'      = $AuthenticatorEnabled
+                        'AuthenticatorState'        = $AuthenticatorState
+                        'SmsEnabled'                = $SmsEnabled
+                        'VoiceEnabled'              = $VoiceEnabled
+                        'EmailOtpEnabled'           = $EmailOtpEnabled
+                        'SmsState'                  = $SmsState
+                        'VoiceState'                = $VoiceState
+                        'EmailOtpState'             = $EmailOtpState
+                        'NumberMatchEnabled'        = $NumberMatchEnabled
+                        'NumberMatchState'          = $NumberMatchState
+                        'Fido2Enabled'              = $Fido2Enabled
+                        'CbaEnabled'                = $CbaEnabled
+                        'Fido2State'                = $Fido2State
+                        'CbaState'                  = $CbaState
+                        'SystemPreferredMfaEnabled' = $SystemPreferredMfaEnabled
+                        'SystemPreferredMfaState'   = $SystemPreferredMfaState
+                    }
+
+                    $null = (& { if ($script:IncludeACSCe8) {
+                        $E8AuthChecks = Build-AbrComplianceChecks `
+                            -Definitions (Get-AbrE8Checks -Section 'AuthMethods') `
+                            -Framework E8 `
+                            -CallerVariables $_ComplianceVars
+                        New-AbrE8AssessmentTable -Checks $E8AuthChecks -Name 'Authentication Methods' -TenantId $TenantId
+                        if ($E8AuthChecks) { $null = $script:E8AllChecks.AddRange([object[]](@($E8AuthChecks | Select-Object @{N='Section';E={'Authentication Methods'}}, ML, Control, Status, Detail ))) }
+                    }})
+
+                    $null = (& { if ($script:IncludeCISBaseline) {
+                        $CISAuthChecks = Build-AbrComplianceChecks `
+                            -Definitions (Get-AbrCISChecks -Section 'AuthMethods') `
+                            -Framework CIS `
+                            -CallerVariables $_ComplianceVars
+                        New-AbrCISAssessmentTable -Checks $CISAuthChecks -Name 'Authentication Methods' -TenantId $TenantId
+                        if ($CISAuthChecks) { $null = $script:CISAllChecks.AddRange([object[]](@($CISAuthChecks | Select-Object @{N='Section';E={'Authentication Methods'}}, CISControl, Level, Status, Detail ))) }
+                    }})
+                    #endregion
                 }
             } catch {
                 Write-AbrSectionError -Section 'Authentication Methods Policy' -Message "$($_.Exception.Message)" 
@@ -266,105 +392,6 @@ function Get-AbrEntraIDAuthMethods {
             }
             #endregion
 
-            #region ACSC E8 Authentication Methods Assessment
-            BlankLine
-            Paragraph "ACSC Essential Eight Maturity Level Assessment -- Authentication Methods:"
-            BlankLine
-            try {
-                # Use $PolicyObj already built above (method enablement table)
-                $WeakMethods  = @('SMS (Text Message)', 'Voice Call', 'Email OTP')
-                $StrongMethods = @('Microsoft Authenticator', 'FIDO2 Security Keys', 'Certificate-Based Authentication', 'Windows Hello for Business', 'Temporary Access Pass')
-                $PhishResist  = @('FIDO2 Security Keys', 'Certificate-Based Authentication', 'Windows Hello for Business')
-
-                $WeakEnabled     = if ($PolicyObj) { @($PolicyObj | Where-Object { $WeakMethods   -contains $_.'Authentication Method' -and $_.State -eq 'Enabled' }).Count  } else { 0 }
-                $StrongEnabled   = if ($PolicyObj) { @($PolicyObj | Where-Object { $StrongMethods -contains $_.'Authentication Method' -and $_.State -eq 'Enabled' }).Count  } else { 0 }
-                $PhishEnabled    = if ($PolicyObj) { @($PolicyObj | Where-Object { $PhishResist   -contains $_.'Authentication Method' -and $_.State -eq 'Enabled' }).Count  } else { 0 }
-                $AuthAppEnabled  = if ($PolicyObj) { @($PolicyObj | Where-Object { $_.'Authentication Method' -eq 'Microsoft Authenticator' -and $_.State -eq 'Enabled' }).Count -gt 0 } else { $false }
-
-                $E8AuthChecks = @(
-                    [pscustomobject]@{
-                        'ML'     = 'ML1'
-                        'Control'= 'At least one strong MFA method enabled'
-                        'Status' = if ($StrongEnabled -gt 0) { '[OK]' } else { '[FAIL]' }
-                        'Detail' = if ($StrongEnabled -gt 0) { "$StrongEnabled strong authentication method(s) enabled (Authenticator, FIDO2, CBA, WHfB, TAP)." } else { 'No strong authentication methods are enabled -- users cannot register MFA.' }
-                    }
-                    [pscustomobject]@{
-                        'ML'     = 'ML1'
-                        'Control'= 'Microsoft Authenticator enabled'
-                        'Status' = if ($AuthAppEnabled) { '[OK]' } else { '[WARN]' }
-                        'Detail' = if ($AuthAppEnabled) { 'Microsoft Authenticator is enabled.' } else { 'Microsoft Authenticator is not enabled -- recommended as baseline MFA method.' }
-                    }
-                    [pscustomobject]@{
-                        'ML'     = 'ML2'
-                        'Control'= 'Weak methods disabled (SMS/Voice/Email OTP)'
-                        'Status' = if ($WeakEnabled -eq 0) { '[OK]' } else { '[FAIL]' }
-                        'Detail' = if ($WeakEnabled -eq 0) { 'No weak authentication methods (SMS, Voice, Email OTP) are enabled.' } else { "$WeakEnabled weak method(s) still enabled. SMS and Voice OTP are phishable -- disable immediately and migrate users to Authenticator or FIDO2." }
-                    }
-                    [pscustomobject]@{
-                        'ML'     = 'ML2'
-                        'Control'= 'Number Matching enabled for Authenticator'
-                        'Status' = '[INFO]'
-                        'Detail' = 'Verify Number Matching is Enabled in Authenticator configuration (prevents MFA fatigue/push-bombing attacks). See Microsoft Authenticator Configuration section.'
-                    }
-                    [pscustomobject]@{
-                        'ML'     = 'ML3'
-                        'Control'= 'Phishing-resistant method enabled (FIDO2/CBA/WHfB)'
-                        'Status' = if ($PhishEnabled -gt 0) { '[OK]' } else { '[FAIL]' }
-                        'Detail' = if ($PhishEnabled -gt 0) { "$PhishEnabled phishing-resistant method(s) enabled (FIDO2, CBA, or Windows Hello for Business)." } else { 'No phishing-resistant authentication methods are enabled. ACSC ML3 requires phishing-resistant MFA for all users.' }
-                    }
-                    [pscustomobject]@{
-                        'ML'     = 'ML3'
-                        'Control'= 'Phishing-resistant MFA enforced via CA Auth Strength'
-                        'Status' = '[INFO]'
-                        'Detail' = 'Verify a Conditional Access policy uses Authentication Strength set to Phishing-resistant MFA for all users and admin roles'
-                    }
-                )
-                New-AbrE8AssessmentTable -Checks $E8AuthChecks -Name 'Authentication Methods' -TenantId $TenantId
-                $null = ($script:ExcelSheets['E8 Auth Methods'] = $E8AuthChecks)
-            } catch {
-                Write-AbrSectionError -Section 'E8 Auth Methods Assessment' -Message "$($_.Exception.Message)"
-            }
-            #endregion
-
-            #region CIS Baseline Authentication Methods Assessment
-            if ($script:IncludeCISBaseline) {
-                BlankLine
-                Paragraph "CIS Microsoft 365 Foundations Benchmark Assessment -- Authentication Methods:"
-                BlankLine
-                try {
-                    $CISAuthChecks = @(
-                        [pscustomobject]@{
-                            'CISControl' = '1.1.4'
-                            'Level'      = 'L1'
-                            'Status'     = if ($WeakEnabled -eq 0) { '[OK]' } else { '[FAIL]' }
-                            'Detail'     = "Ensure that SMS and Voice call authentication methods are disabled. $WeakEnabled weak method(s) currently enabled. SMS and voice OTP are susceptible to SIM-swapping and interception."
-                        }
-                        [pscustomobject]@{
-                            'CISControl' = '1.1.5'
-                            'Level'      = 'L1'
-                            'Status'     = if ($AuthAppEnabled) { '[OK]' } else { '[WARN]' }
-                            'Detail'     = "Ensure Microsoft Authenticator is enabled as the primary MFA method. $(if($AuthAppEnabled){'Microsoft Authenticator is enabled.'} else {'Microsoft Authenticator is not enabled.'})"
-                        }
-                        [pscustomobject]@{
-                            'CISControl' = '1.1.6'
-                            'Level'      = 'L2'
-                            'Status'     = '[INFO]'
-                            'Detail'     = "Ensure that Number Matching is enabled for Microsoft Authenticator push notifications (mitigates MFA fatigue attacks). Check Authenticator configuration section above."
-                        }
-                        [pscustomobject]@{
-                            'CISControl' = '1.1.7'
-                            'Level'      = 'L2'
-                            'Status'     = if ($PhishEnabled -gt 0) { '[OK]' } else { '[FAIL]' }
-                            'Detail'     = "Ensure FIDO2 security keys or Certificate-Based Authentication is enabled for phishing-resistant sign-in. $PhishEnabled phishing-resistant method(s) currently enabled."
-                        }
-                    )
-                    New-AbrCISAssessmentTable -Checks $CISAuthChecks -Name 'Authentication Methods' -TenantId $TenantId
-                    $null = ($script:ExcelSheets['CIS Auth Methods'] = $CISAuthChecks)
-                } catch {
-                    Write-AbrSectionError -Section 'CIS Auth Methods Assessment' -Message "$($_.Exception.Message)"
-                }
-            }
-            #endregion
 
         } # end Section Authentication Methods
         #endregion

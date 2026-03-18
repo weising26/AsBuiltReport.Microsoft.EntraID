@@ -1,0 +1,1267 @@
+{
+  "_meta": {
+    "framework": "ACSC Essential Eight",
+    "version": "2025-01",
+    "reference": "https://www.cyber.gov.au/resources-business-and-government/essential-cyber-security/essential-eight",
+    "lastReviewed": "2025-01-01",
+    "notes": "Maturity Levels: ML1 = partially aligned, ML2 = mostly aligned, ML3 = fully aligned. Status tokens used by the report engine: [OK] [WARN] [FAIL] [INFO]"
+  },
+  "MFA": {
+    "_section": "Multi-Factor Authentication",
+    "_reference": "Essential Eight Strategy: Multi-Factor Authentication",
+    "checks": [
+      {
+        "id": "E8-MFA-1",
+        "ML": "ML1",
+        "control": "MFA enabled/registered by users",
+        "staticStatus": null,
+        "statusExpression": "if ($MfaPct -ge 80) { '[OK]' } elseif ($MfaPct -ge 50) { '[WARN]' } else { '[FAIL]' }",
+        "detailTemplate": "{MfaCapableCount} of {TotalMfaUsers} users ({MfaPct}%) have MFA registered. {NoMfaUsers}",
+        "detailNoMfaUsers": "{NoMfaCount} user(s) have no MFA -- immediate remediation required.",
+        "detailAllMfa": "All users MFA-capable.",
+        "remediation": "Enable MFA for all user accounts via Conditional Access or per-user MFA settings.",
+        "tags": [
+          "mfa",
+          "identity",
+          "ml1"
+        ]
+      },
+      {
+        "id": "E8-MFA-2",
+        "ML": "ML1",
+        "control": "MFA enforced via Conditional Access",
+        "staticStatus": "[INFO]",
+        "detail": "Verify Conditional Access has an enforced policy requiring MFA for All Users and All Cloud Apps (not report-only).",
+        "remediation": "Create a CA policy: Users = All Users, Apps = All cloud apps, Grant = Require MFA, State = Enabled.",
+        "tags": [
+          "mfa",
+          "conditional-access",
+          "ml1"
+        ]
+      },
+      {
+        "id": "E8-MFA-3",
+        "ML": "ML2",
+        "control": "MFA required for all applications",
+        "staticStatus": "[INFO]",
+        "detail": "Verify CA MFA policy covers All Cloud Apps (not scoped to specific apps only).",
+        "remediation": "Ensure the CA MFA policy targets 'All cloud apps' rather than individual app selections.",
+        "tags": [
+          "mfa",
+          "conditional-access",
+          "ml2"
+        ]
+      },
+      {
+        "id": "E8-MFA-4",
+        "ML": "ML2",
+        "control": "Weak MFA methods (SMS/Voice) disabled",
+        "staticStatus": "[INFO]",
+        "detail": "Verify SMS and Voice Call authentication methods are disabled in Authentication Methods Policy (see Authentication Methods section).",
+        "remediation": "Navigate to Entra ID > Authentication Methods Policy and disable SMS and Voice Call methods.",
+        "tags": [
+          "mfa",
+          "auth-methods",
+          "ml2"
+        ]
+      },
+      {
+        "id": "E8-MFA-5",
+        "ML": "ML3",
+        "control": "Phishing-resistant MFA registered by users",
+        "staticStatus": null,
+        "statusExpression": "if ($PhishPct -ge 80) { '[OK]' } elseif ($PhishPct -ge 20) { '[WARN]' } else { if ($TotalMfaUsers -gt 0) { '[FAIL]' } else { '[INFO]' } }",
+        "detailTemplate": "{UsersWithPhishResistant} of {TotalMfaUsers} users ({PhishPct}%) have a phishing-resistant method (FIDO2, WHfB, or CBA). ML3 requires phishing-resistant MFA for all users.",
+        "remediation": "Deploy FIDO2 security keys, Windows Hello for Business, or Certificate-Based Authentication. Configure via Entra ID > Authentication Methods.",
+        "tags": [
+          "mfa",
+          "phishing-resistant",
+          "fido2",
+          "ml3"
+        ]
+      },
+      {
+        "id": "E8-MFA-6",
+        "ML": "ML3",
+        "control": "Phishing-resistant MFA enforced via CA",
+        "staticStatus": "[INFO]",
+        "detail": "Verify a CA Authentication Strength policy enforcing phishing-resistant MFA is applied to all users (especially admins).",
+        "remediation": "Create a CA Authentication Strength policy using the 'Phishing-resistant MFA' built-in strength and assign to All Users.",
+        "tags": [
+          "mfa",
+          "phishing-resistant",
+          "conditional-access",
+          "ml3"
+        ]
+      },
+      {
+        "id": "E8-MFA-7",
+        "ML": "ML2",
+        "control": "All member users are MFA capable",
+        "staticStatus": null,
+        "statusExpression": "if ($MfaPct -ge 100) { '[OK]' } elseif ($MfaPct -ge 80) { '[WARN]' } else { '[FAIL]' }",
+        "detailTemplate": "{MfaCapableCount} of {TotalMfaUsers} users ({MfaPct}%) MFA capable. Target: 100% for ML2.",
+        "remediation": "Use CA combined security registration policy to drive remaining users to register MFA methods.",
+        "tags": [
+          "mfa",
+          "mfa-capable",
+          "ml2"
+        ]
+      }
+    ]
+  },
+  "AuthMethods": {
+    "_section": "Authentication Methods",
+    "_reference": "Essential Eight Strategy: Multi-Factor Authentication",
+    "checks": [
+      {
+        "id": "E8-AM-1",
+        "ML": "ML1",
+        "control": "At least one strong MFA method enabled",
+        "staticStatus": null,
+        "statusExpression": "if ($StrongMethodCount -ge 1) { '[OK]' } else { '[FAIL]' }",
+        "detailTemplate": "{StrongMethodCount} strong MFA method(s) enabled in Authentication Methods Policy.",
+        "remediation": "Enable at least one strong MFA method: Microsoft Authenticator, FIDO2, or Certificate-Based Authentication.",
+        "tags": [
+          "auth-methods",
+          "ml1"
+        ]
+      },
+      {
+        "id": "E8-AM-2",
+        "ML": "ML1",
+        "control": "Microsoft Authenticator enabled",
+        "staticStatus": null,
+        "statusExpression": "if ($AuthenticatorEnabled) { '[OK]' } else { '[WARN]' }",
+        "detailTemplate": "Microsoft Authenticator is {AuthenticatorState}.",
+        "remediation": "Enable Microsoft Authenticator in Entra ID > Authentication Methods Policy.",
+        "tags": [
+          "auth-methods",
+          "authenticator",
+          "ml1"
+        ]
+      },
+      {
+        "id": "E8-AM-3",
+        "ML": "ML2",
+        "control": "Weak methods disabled (SMS/Voice/Email OTP)",
+        "staticStatus": null,
+        "statusExpression": "if (-not $SmsEnabled -and -not $VoiceEnabled -and -not $EmailOtpEnabled) { '[OK]' } elseif ($SmsEnabled -or $VoiceEnabled) { '[FAIL]' } else { '[WARN]' }",
+        "detailTemplate": "SMS: {SmsState}, Voice: {VoiceState}, Email OTP: {EmailOtpState}.",
+        "remediation": "Disable SMS, Voice Call, and Email OTP in Entra ID > Authentication Methods Policy. These methods are susceptible to SIM-swap and interception attacks.",
+        "tags": [
+          "auth-methods",
+          "weak-methods",
+          "sms",
+          "ml2"
+        ]
+      },
+      {
+        "id": "E8-AM-4",
+        "ML": "ML2",
+        "control": "Number Matching enabled for Authenticator",
+        "staticStatus": null,
+        "statusExpression": "if ($NumberMatchEnabled) { '[OK]' } else { '[FAIL]' }",
+        "detailTemplate": "Authenticator number matching (MFA fatigue prevention) is {NumberMatchState}.",
+        "remediation": "Enable Number Matching in Entra ID > Authentication Methods > Microsoft Authenticator > Configure. This prevents MFA fatigue/push-bombing attacks.",
+        "tags": [
+          "auth-methods",
+          "authenticator",
+          "number-match",
+          "ml2"
+        ]
+      },
+      {
+        "id": "E8-AM-5",
+        "ML": "ML3",
+        "control": "Phishing-resistant method enabled (FIDO2/CBA/WHfB)",
+        "staticStatus": null,
+        "statusExpression": "if ($Fido2Enabled -or $CbaEnabled) { '[OK]' } else { '[WARN]' }",
+        "detailTemplate": "FIDO2: {Fido2State}, Certificate-Based Auth: {CbaState}.",
+        "remediation": "Enable FIDO2 Security Keys and/or Certificate-Based Authentication in Authentication Methods Policy to support phishing-resistant ML3 requirements.",
+        "tags": [
+          "auth-methods",
+          "fido2",
+          "phishing-resistant",
+          "ml3"
+        ]
+      },
+      {
+        "id": "E8-AM-6",
+        "ML": "ML3",
+        "control": "Phishing-resistant MFA enforced via CA Auth Strength",
+        "staticStatus": "[INFO]",
+        "detail": "Verify a CA policy uses an Authentication Strength requiring FIDO2, CBA, or Windows Hello for Business for all users or at minimum privileged roles.",
+        "remediation": "In CA > Conditions: Grant, create or assign the 'Phishing-resistant MFA' Authentication Strength.",
+        "tags": [
+          "auth-methods",
+          "conditional-access",
+          "phishing-resistant",
+          "ml3"
+        ]
+      },
+      {
+        "id": "E8-AM-7",
+        "ML": "ML2",
+        "control": "System-preferred MFA enabled",
+        "staticStatus": null,
+        "statusExpression": "if ($SystemPreferredMfaEnabled) { '[OK]' } else { '[WARN]' }",
+        "detailTemplate": "System-preferred MFA: {SystemPreferredMfaState}. Ensures users are always prompted for their strongest method.",
+        "remediation": "Enable system-preferred MFA in Entra ID > Authentication Methods > Settings.",
+        "tags": [
+          "auth-methods",
+          "system-preferred",
+          "ml2"
+        ]
+      },
+      {
+        "id": "E8-AM-8",
+        "ML": "ML2",
+        "control": "All weak authentication methods disabled (SMS, Voice, Email OTP)",
+        "staticStatus": null,
+        "statusExpression": "if (-not $SmsEnabled -and -not $VoiceEnabled -and -not $EmailOtpEnabled) { '[OK]' } elseif ($SmsEnabled -or $VoiceEnabled) { '[FAIL]' } else { '[WARN]' }",
+        "detailTemplate": "SMS: {SmsState}, Voice: {VoiceState}, Email OTP: {EmailOtpState}.",
+        "remediation": "Disable SMS, Voice Call, and Email OTP in Authentication Methods Policy.",
+        "tags": [
+          "auth-methods",
+          "weak-methods",
+          "ml2"
+        ]
+      }
+    ]
+  },
+  "ConditionalAccess": {
+    "_section": "Conditional Access",
+    "_reference": "Essential Eight Strategy: Restrict Administrative Privileges / MFA",
+    "checks": [
+      {
+        "id": "E8-CA-1",
+        "ML": "ML1",
+        "control": "CA policies exist and are enforced",
+        "staticStatus": null,
+        "statusExpression": "if ($EnabledPolicyCount -ge 1) { '[OK]' } else { '[FAIL]' }",
+        "detailTemplate": "{EnabledPolicyCount} enforced CA policies found. {ReportOnlyCount} in report-only mode.",
+        "remediation": "Create and enable at least one Conditional Access policy. Start with a MFA for All Users policy.",
+        "tags": [
+          "conditional-access",
+          "ml1"
+        ]
+      },
+      {
+        "id": "E8-CA-2",
+        "ML": "ML1",
+        "control": "MFA required for all users (enforced)",
+        "staticStatus": null,
+        "statusExpression": "if ($MfaAllUsersPolicy) { '[OK]' } else { '[FAIL]' }",
+        "detailTemplate": "{MfaAllUsersPolicyDetail}",
+        "remediation": "Create an enforced CA policy: Users = All Users, Apps = All cloud apps, Grant = Require MFA.",
+        "tags": [
+          "conditional-access",
+          "mfa",
+          "ml1"
+        ]
+      },
+      {
+        "id": "E8-CA-3",
+        "ML": "ML2",
+        "control": "Legacy authentication blocked (enforced)",
+        "staticStatus": null,
+        "statusExpression": "if ($LegacyBlockPolicy) { '[OK]' } else { '[FAIL]' }",
+        "detailTemplate": "{LegacyBlockDetail}",
+        "remediation": "Create an enforced CA policy blocking legacy auth clients (under Conditions > Client Apps, select Exchange ActiveSync and Other clients, then Block).",
+        "tags": [
+          "conditional-access",
+          "legacy-auth",
+          "ml2"
+        ]
+      },
+      {
+        "id": "E8-CA-4",
+        "ML": "ML2",
+        "control": "MFA required for admin roles (enforced)",
+        "staticStatus": null,
+        "statusExpression": "if ($MfaAdminPolicy) { '[OK]' } else { '[FAIL]' }",
+        "detailTemplate": "{MfaAdminPolicyDetail}",
+        "remediation": "Create a CA policy targeting all privileged directory roles (Global Admin, Privileged Role Admin, etc.) requiring MFA.",
+        "tags": [
+          "conditional-access",
+          "mfa",
+          "admin",
+          "ml2"
+        ]
+      },
+      {
+        "id": "E8-CA-5",
+        "ML": "ML2",
+        "control": "No report-only policies (all enforced)",
+        "staticStatus": null,
+        "statusExpression": "if ($ReportOnlyCount -eq 0) { '[OK]' } elseif ($ReportOnlyCount -le 2) { '[WARN]' } else { '[FAIL]' }",
+        "detailTemplate": "{ReportOnlyCount} CA policies are in report-only mode and provide no active protection.",
+        "remediation": "Review and move report-only policies to Enabled state after testing. Report-only policies do not enforce controls.",
+        "tags": [
+          "conditional-access",
+          "ml2"
+        ]
+      },
+      {
+        "id": "E8-CA-6",
+        "ML": "ML3",
+        "control": "Device compliance required via CA",
+        "staticStatus": null,
+        "statusExpression": "if ($DeviceCompliancePolicy) { '[OK]' } else { '[WARN]' }",
+        "detailTemplate": "{DeviceCompliancePolicyDetail}",
+        "remediation": "Create a CA policy requiring device compliance (Intune) as a condition for accessing cloud apps.",
+        "tags": [
+          "conditional-access",
+          "devices",
+          "compliance",
+          "ml3"
+        ]
+      },
+      {
+        "id": "E8-CA-7",
+        "ML": "ML3",
+        "control": "Phishing-resistant MFA enforced via Auth Strength",
+        "staticStatus": null,
+        "statusExpression": "if ($PhishResistantStrengthPolicy) { '[OK]' } else { '[WARN]' }",
+        "detailTemplate": "{PhishResistantStrengthDetail}",
+        "remediation": "Create a CA policy with Authentication Strength = Phishing-resistant MFA for all users or admin roles.",
+        "tags": [
+          "conditional-access",
+          "phishing-resistant",
+          "ml3"
+        ]
+      },
+      {
+        "id": "E8-CA-8",
+        "ML": "ML2",
+        "control": "Admin sessions have sign-in frequency <= 4 hours",
+        "staticStatus": null,
+        "statusExpression": "if ($AdminSessionPolicy) { '[OK]' } else { '[WARN]' }",
+        "detailTemplate": "{AdminSessionPolicyDetail}",
+        "remediation": "Create a CA policy targeting admin roles with Session > Sign-in frequency set to 4 hours or less and Persistent browser = Never.",
+        "tags": [
+          "conditional-access",
+          "session",
+          "admin",
+          "ml2"
+        ]
+      },
+      {
+        "id": "E8-CA-9",
+        "ML": "ML2",
+        "control": "Device code sign-in flow blocked",
+        "staticStatus": null,
+        "statusExpression": "if ($DeviceCodeBlockPolicy) { '[OK]' } else { '[FAIL]' }",
+        "detailTemplate": "{DeviceCodeBlockDetail}",
+        "remediation": "Create a CA policy blocking the device code authentication flow. This flow is exploited in token-theft phishing attacks.",
+        "tags": [
+          "conditional-access",
+          "device-code",
+          "ml2"
+        ]
+      },
+      {
+        "id": "E8-CA-10",
+        "ML": "ML3",
+        "control": "MFA registration requires managed device",
+        "staticStatus": null,
+        "statusExpression": "if ($MfaRegistrationDevicePolicy) { '[OK]' } else { '[WARN]' }",
+        "detailTemplate": "{MfaRegistrationDevicePolicyDetail}",
+        "remediation": "Create a CA policy targeting User Action: Register security information, Grant = Require compliant device.",
+        "tags": [
+          "conditional-access",
+          "mfa-registration",
+          "devices",
+          "ml3"
+        ]
+      },
+      {
+        "id": "E8-CA-11",
+        "ML": "ML3",
+        "control": "Phishing-resistant MFA Auth Strength enforced for admin roles",
+        "staticStatus": null,
+        "statusExpression": "if ($PhishResistantAdminPolicy) { '[OK]' } else { '[WARN]' }",
+        "detailTemplate": "{PhishResistantAdminDetail}",
+        "remediation": "Create a CA policy targeting all privileged directory roles with Grant = Authentication Strength > Phishing-resistant MFA.",
+        "tags": [
+          "conditional-access",
+          "phishing-resistant",
+          "admin",
+          "ml3"
+        ]
+      }
+    ]
+  },
+  "Roles": {
+    "_section": "Directory Roles / Privileged Access",
+    "_reference": "Essential Eight Strategy: Restrict Administrative Privileges",
+    "checks": [
+      {
+        "id": "E8-ROL-1",
+        "ML": "ML1",
+        "control": "GA count <= 5",
+        "staticStatus": null,
+        "statusExpression": "if ($GlobalAdmins.Count -le 5) { '[OK]' } else { '[FAIL]' }",
+        "detailTemplate": "{GlobalAdminCount} GA(s) assigned. {GACountRemediation}",
+        "remediation": "Reduce Global Administrators to 5 or fewer. Use least-privilege roles (e.g. User Admin, Exchange Admin) for day-to-day tasks.",
+        "tags": [
+          "roles",
+          "global-admin",
+          "ml1"
+        ]
+      },
+      {
+        "id": "E8-ROL-2",
+        "ML": "ML1",
+        "control": "GA accounts are cloud-only",
+        "staticStatus": "[INFO]",
+        "detail": "Verify GA accounts have OnPremisesSyncEnabled = false (cloud-only, not AD-synced).",
+        "remediation": "Create dedicated cloud-only admin accounts. Do not sync privileged accounts from on-premises Active Directory.",
+        "tags": [
+          "roles",
+          "global-admin",
+          "hybrid",
+          "ml1"
+        ]
+      },
+      {
+        "id": "E8-ROL-3",
+        "ML": "ML2",
+        "control": "GA accounts have no licence",
+        "staticStatus": null,
+        "statusExpression": "if ($GALicensed -eq 0) { '[OK]' } else { '[FAIL]' }",
+        "detailTemplate": "{GALicensedDetail}",
+        "remediation": "Remove all product licences from Global Administrator accounts. Admin accounts should be unlicensed dedicated accounts.",
+        "tags": [
+          "roles",
+          "global-admin",
+          "licence",
+          "ml2"
+        ]
+      },
+      {
+        "id": "E8-ROL-4",
+        "ML": "ML2",
+        "control": "GA accounts have no mailbox",
+        "staticStatus": null,
+        "statusExpression": "if ($GAMailbox -eq 0) { '[OK]' } else { '[FAIL]' }",
+        "detailTemplate": "{GAMailboxDetail}",
+        "remediation": "Dedicated admin accounts must not receive email. Phishing of GA accounts via email is a primary attack vector.",
+        "tags": [
+          "roles",
+          "global-admin",
+          "mailbox",
+          "ml2"
+        ]
+      },
+      {
+        "id": "E8-ROL-5",
+        "ML": "ML2",
+        "control": "GA assignments are user objects only",
+        "staticStatus": null,
+        "statusExpression": "if ($GANonUser -eq 0) { '[OK]' } else { '[WARN]' }",
+        "detailTemplate": "{GANonUserDetail}",
+        "remediation": "Remove non-user principals (service principals, managed identities) from the Global Administrator role.",
+        "tags": [
+          "roles",
+          "global-admin",
+          "service-principal",
+          "ml2"
+        ]
+      },
+      {
+        "id": "E8-ROL-6",
+        "ML": "ML3",
+        "control": "GA use phishing-resistant MFA",
+        "staticStatus": "[INFO]",
+        "detail": "Verify via Conditional Access policy targeting admin roles enforcing FIDO2, CBA, or Windows Hello for Business.",
+        "remediation": "Create a CA Authentication Strength policy (Phishing-resistant MFA) scoped to all privileged directory roles.",
+        "tags": [
+          "roles",
+          "global-admin",
+          "mfa",
+          "phishing-resistant",
+          "ml3"
+        ]
+      },
+      {
+        "id": "E8-ROL-7",
+        "ML": "ML3",
+        "control": "GA are separate accounts",
+        "staticStatus": "[INFO]",
+        "detail": "Verify GA UPNs are dedicated admin accounts (e.g. admin@domain, adm-user@domain) not shared with daily-use accounts.",
+        "remediation": "Ensure a naming convention separates admin accounts from daily-use accounts. Admin accounts should not be used for regular productivity tasks.",
+        "tags": [
+          "roles",
+          "global-admin",
+          "separation",
+          "ml3"
+        ]
+      },
+      {
+        "id": "E8-ROL-8",
+        "ML": "ML3",
+        "control": "GA access is PIM-gated (JIT)",
+        "staticStatus": "[INFO]",
+        "detail": "Best practice: GA role should require PIM activation (just-in-time) rather than permanent assignment.",
+        "remediation": "Configure Privileged Identity Management (PIM) for Global Administrator and other high-privilege roles. Set to Eligible rather than Active assignment.",
+        "tags": [
+          "roles",
+          "pim",
+          "jit",
+          "ml3"
+        ]
+      },
+      {
+        "id": "E8-ROL-9",
+        "ML": "ML2",
+        "control": "Admin accounts are cloud-only (not AD-synced)",
+        "staticStatus": null,
+        "statusExpression": "if ($SyncedAdminCount -eq 0) { '[OK]' } else { '[FAIL]' }",
+        "detailTemplate": "{SyncedAdminCount} admin account(s) synced from on-premises AD. On-prem compromise can escalate to cloud admin.",
+        "remediation": "Create dedicated cloud-only admin accounts. Remove role assignments from synced accounts.",
+        "tags": [
+          "roles",
+          "cloud-only",
+          "hybrid",
+          "ml2"
+        ]
+      },
+      {
+        "id": "E8-ROL-10",
+        "ML": "ML2",
+        "control": "At least 2 break-glass accounts exist and are excluded from all CA policies",
+        "staticStatus": null,
+        "statusExpression": "if ($BreakGlassCount -ge 2) { '[OK]' } elseif ($BreakGlassCount -eq 1) { '[WARN]' } else { '[FAIL]' }",
+        "detailTemplate": "{BreakGlassCount} break-glass account(s) detected (excluded from all enabled CA policies).",
+        "remediation": "Maintain at least 2 break-glass accounts excluded from all CA policies with strong randomly-generated passwords stored in a vault.",
+        "tags": [
+          "roles",
+          "break-glass",
+          "emergency-access",
+          "ml2"
+        ]
+      }
+    ]
+  },
+  "Users": {
+    "_section": "User Accounts",
+    "_reference": "Essential Eight Strategy: Restrict Administrative Privileges / User Application Hardening",
+    "checks": [
+      {
+        "id": "E8-USR-1",
+        "ML": "ML1",
+        "control": "Stale/inactive accounts disabled promptly",
+        "staticStatus": null,
+        "statusExpression": "if ($StaleCount -eq 0) { '[OK]' } elseif ($StaleCount -le 5) { '[WARN]' } else { '[FAIL]' }",
+        "detailTemplate": "{StaleCount} enabled member account(s) have not signed in for >90 days.",
+        "remediation": "Disable or remove accounts inactive for 90+ days. Implement an automated process to detect and disable stale accounts.",
+        "tags": [
+          "users",
+          "stale",
+          "ml1"
+        ]
+      },
+      {
+        "id": "E8-USR-2",
+        "ML": "ML1",
+        "control": "Disabled accounts exist (access removed)",
+        "staticStatus": null,
+        "statusExpression": "if ($DisabledCount -ge 0) { '[INFO]' } else { '[INFO]' }",
+        "detailTemplate": "{DisabledCount} disabled account(s) in tenant. Verify disabled accounts have had all access removed and are scheduled for deletion.",
+        "remediation": "Periodically purge disabled accounts after a retention period (e.g. 30 days). Remove all group memberships and role assignments before deletion.",
+        "tags": [
+          "users",
+          "disabled",
+          "ml1"
+        ]
+      },
+      {
+        "id": "E8-USR-3",
+        "ML": "ML2",
+        "control": "Guest accounts reviewed and minimised",
+        "staticStatus": null,
+        "statusExpression": "if ($GuestCount -eq 0) { '[OK]' } elseif ($GuestCount -le 10) { '[WARN]' } else { '[FAIL]' }",
+        "detailTemplate": "{GuestCount} guest account(s) in tenant. Review all guests for active business justification.",
+        "remediation": "Conduct regular guest access reviews. Remove guests without current business justification. Enable Access Reviews in Entra ID Governance.",
+        "tags": [
+          "users",
+          "guests",
+          "ml2"
+        ]
+      },
+      {
+        "id": "E8-USR-4",
+        "ML": "ML2",
+        "control": "Guest accounts have no licences",
+        "staticStatus": null,
+        "statusExpression": "if ($LicensedGuests -eq 0) { '[OK]' } else { '[WARN]' }",
+        "detailTemplate": "{LicensedGuests} guest account(s) have licences assigned.",
+        "remediation": "Remove product licences from guest accounts unless there is a specific documented business requirement.",
+        "tags": [
+          "users",
+          "guests",
+          "licence",
+          "ml2"
+        ]
+      },
+      {
+        "id": "E8-USR-5",
+        "ML": "ML2",
+        "control": "Accounts unused 45+ days disabled",
+        "staticStatus": null,
+        "statusExpression": "if ($Stale45Count -eq 0) { '[OK]' } elseif ($Stale45Count -le 3) { '[WARN]' } else { '[FAIL]' }",
+        "detailTemplate": "{Stale45Count} enabled account(s) inactive for 45+ days.",
+        "remediation": "Reduce inactivity threshold from 90 to 45 days for ML2 compliance. Automate account disablement via Entra ID Lifecycle Workflows or a custom script.",
+        "tags": [
+          "users",
+          "stale",
+          "ml2"
+        ]
+      },
+      {
+        "id": "E8-USR-6",
+        "ML": "ML3",
+        "control": "Privileged users have separate admin accounts",
+        "staticStatus": "[INFO]",
+        "detail": "Verify admin accounts (GA, PA, etc.) are separate from day-to-day user accounts. Admin UPNs should follow a naming convention distinct from regular UPNs.",
+        "remediation": "Enforce a policy requiring dedicated admin accounts with clear naming conventions. Audit role assignments against user accounts.",
+        "tags": [
+          "users",
+          "admin",
+          "separation",
+          "ml3"
+        ]
+      },
+      {
+        "id": "E8-USR-7",
+        "ML": "ML3",
+        "control": "No guest accounts hold privileged roles",
+        "staticStatus": null,
+        "statusExpression": "if ($GuestAdminCount -eq 0) { '[OK]' } else { '[FAIL]' }",
+        "detailTemplate": "{GuestAdminCount} guest account(s) hold privileged directory role(s).",
+        "remediation": "Remove all privileged role assignments from guest accounts immediately. Guests should never hold admin roles.",
+        "tags": [
+          "users",
+          "guests",
+          "roles",
+          "ml3"
+        ]
+      }
+    ]
+  },
+  "Applications": {
+    "_section": "Application Registrations",
+    "_reference": "Essential Eight Strategy: Application Control",
+    "checks": [
+      {
+        "id": "E8-APP-1",
+        "ML": "ML1",
+        "control": "No app registrations with expired secrets",
+        "staticStatus": null,
+        "statusExpression": "if ($ExpiredSecrets -eq 0) { '[OK]' } else { '[FAIL]' }",
+        "detailTemplate": "{ExpiredSecrets} app(s) have expired credentials.",
+        "remediation": "Rotate expired secrets immediately. Implement an alerting pipeline (Logic App or Azure Monitor) to notify when credentials are within 30 days of expiry.",
+        "tags": [
+          "applications",
+          "secrets",
+          "ml1"
+        ]
+      },
+      {
+        "id": "E8-APP-2",
+        "ML": "ML1",
+        "control": "App secrets not expiring within 30 days",
+        "staticStatus": null,
+        "statusExpression": "if ($ExpiringSecrets -eq 0) { '[OK]' } else { '[WARN]' }",
+        "detailTemplate": "{ExpiringSecrets} app(s) have credentials expiring within 30 days.",
+        "remediation": "Rotate credentials expiring within 30 days. Set calendar reminders or an automated notification workflow.",
+        "tags": [
+          "applications",
+          "secrets",
+          "expiry",
+          "ml1"
+        ]
+      },
+      {
+        "id": "E8-APP-3",
+        "ML": "ML2",
+        "control": "Multi-tenant apps minimised",
+        "staticStatus": null,
+        "statusExpression": "if ($MultiTenant -eq 0) { '[OK]' } elseif ($MultiTenant -le 2) { '[WARN]' } else { '[FAIL]' }",
+        "detailTemplate": "{MultiTenant} multi-tenant app(s) registered.",
+        "remediation": "Review all multi-tenant app registrations for business justification. Restrict audience to single-tenant unless cross-tenant access is required.",
+        "tags": [
+          "applications",
+          "multi-tenant",
+          "ml2"
+        ]
+      },
+      {
+        "id": "E8-APP-4",
+        "ML": "ML2",
+        "control": "App registrations use secrets OR certificates",
+        "staticStatus": null,
+        "statusExpression": "if ($NoCredentialApps -eq 0) { '[OK]' } else { '[WARN]' }",
+        "detailTemplate": "{NoCredentialApps} app registration(s) have no credentials configured.",
+        "remediation": "Ensure all app registrations that require authentication have either a client secret or certificate configured.",
+        "tags": [
+          "applications",
+          "credentials",
+          "ml2"
+        ]
+      },
+      {
+        "id": "E8-APP-5",
+        "ML": "ML3",
+        "control": "App secrets rotated within 12 months",
+        "staticStatus": null,
+        "statusExpression": "if ($OldSecrets -eq 0) { '[OK]' } else { '[FAIL]' }",
+        "detailTemplate": "{OldSecrets} app(s) have credentials older than 12 months.",
+        "remediation": "Rotate all credentials older than 12 months. Implement a secrets rotation policy enforcing annual maximum lifetime.",
+        "tags": [
+          "applications",
+          "secrets",
+          "rotation",
+          "ml3"
+        ]
+      },
+      {
+        "id": "E8-APP-6",
+        "ML": "ML3",
+        "control": "Prefer certificates over client secrets",
+        "staticStatus": null,
+        "statusExpression": "if ($CertOnlyApps -gt $SecretOnlyApps) { '[OK]' } elseif ($SecretOnlyApps -eq 0) { '[OK]' } else { '[WARN]' }",
+        "detailTemplate": "{CertAppCount} app(s) use certificates, {SecretOnlyApps} use secrets only.",
+        "remediation": "Migrate app registrations from client secrets to certificate-based authentication where possible. Certificates are more secure and auditable.",
+        "tags": [
+          "applications",
+          "certificates",
+          "ml3"
+        ]
+      }
+    ]
+  },
+  "Devices": {
+    "_section": "Devices",
+    "_reference": "Essential Eight Strategy: Patch Operating Systems / Application Control",
+    "checks": [
+      {
+        "id": "E8-DEV-1",
+        "ML": "ML1",
+        "control": "Devices enrolled in management (MDM)",
+        "staticStatus": null,
+        "statusExpression": "if ($ManagedPct -ge 80) { '[OK]' } elseif ($ManagedPct -ge 50) { '[WARN]' } else { '[FAIL]' }",
+        "detailTemplate": "{ManagedCount} of {TotalDev} devices ({ManagedPct}%) are managed via Intune/MDM.",
+        "remediation": "Enrol all corporate devices in Microsoft Intune MDM. Enable auto-enrolment via Entra ID join policies.",
+        "tags": [
+          "devices",
+          "mdm",
+          "intune",
+          "ml1"
+        ]
+      },
+      {
+        "id": "E8-DEV-2",
+        "ML": "ML1",
+        "control": "Stale devices removed (>90 days inactive)",
+        "staticStatus": null,
+        "statusExpression": "if ($Stale90Cnt -eq 0) { '[OK]' } elseif ($Stale90Cnt -le 5) { '[WARN]' } else { '[FAIL]' }",
+        "detailTemplate": "{Stale90Cnt} device(s) have not signed in for >90 days.",
+        "remediation": "Delete or disable stale devices. Implement an automated cleanup process in Intune for devices inactive >90 days.",
+        "tags": [
+          "devices",
+          "stale",
+          "ml1"
+        ]
+      },
+      {
+        "id": "E8-DEV-3",
+        "ML": "ML2",
+        "control": "Devices compliant with security policies",
+        "staticStatus": null,
+        "statusExpression": "if ($CompliantPct -ge 80) { '[OK]' } elseif ($CompliantPct -ge 50) { '[WARN]' } else { '[FAIL]' }",
+        "detailTemplate": "{CompliantCnt} of {TotalDev} devices ({CompliantPct}%) are compliant with Intune policies.",
+        "remediation": "Create and assign Intune compliance policies covering encryption, PIN, OS version minimums, and antivirus.",
+        "tags": [
+          "devices",
+          "compliance",
+          "intune",
+          "ml2"
+        ]
+      },
+      {
+        "id": "E8-DEV-4",
+        "ML": "ML2",
+        "control": "Stale devices removed (>45 days inactive)",
+        "staticStatus": null,
+        "statusExpression": "if ($Stale45Cnt -eq 0) { '[OK]' } elseif ($Stale45Cnt -le 5) { '[WARN]' } else { '[FAIL]' }",
+        "detailTemplate": "{Stale45Cnt} device(s) have not signed in for >45 days.",
+        "remediation": "Tighten stale device threshold to 45 days for ML2. Review and remove devices inactive beyond this threshold.",
+        "tags": [
+          "devices",
+          "stale",
+          "ml2"
+        ]
+      },
+      {
+        "id": "E8-DEV-5",
+        "ML": "ML3",
+        "control": "Compliant-device required via Conditional Access",
+        "staticStatus": null,
+        "statusExpression": "if ($DeviceCompliancePolicyExists) { '[OK]' } else { '[WARN]' }",
+        "detailTemplate": "{DeviceCompliancePolicySummary}",
+        "remediation": "Create a CA policy requiring device compliance (Intune) as a grant condition for all cloud app access.",
+        "tags": [
+          "devices",
+          "conditional-access",
+          "compliance",
+          "ml3"
+        ]
+      },
+      {
+        "id": "E8-DEV-6",
+        "ML": "ML3",
+        "control": "All devices managed and compliant (100%)",
+        "staticStatus": null,
+        "statusExpression": "if ($ManagedPct -ge 100 -and $CompliantPct -ge 100) { '[OK]' } elseif ($ManagedPct -ge 90 -and $CompliantPct -ge 90) { '[WARN]' } else { '[FAIL]' }",
+        "detailTemplate": "{ManagedPct}% managed, {CompliantPct}% compliant. ML3 requires 100% for both.",
+        "remediation": "Investigate non-compliant and unmanaged devices. Enforce Intune enrolment as a prerequisite for Entra ID join.",
+        "tags": [
+          "devices",
+          "compliance",
+          "ml3"
+        ]
+      }
+    ]
+  },
+  "Diagnostics": {
+    "_section": "Diagnostic Settings / Log Export",
+    "_reference": "Essential Eight Strategy: Log Auditing and Monitoring",
+    "checks": [
+      {
+        "id": "E8-LOG-1",
+        "ML": "ML1",
+        "control": "Sign-in logs exported to SIEM/storage",
+        "staticStatus": null,
+        "statusExpression": "if ($SignInExported) { '[OK]' } else { '[FAIL]' }",
+        "detailTemplate": "{SignInLogDetail}",
+        "remediation": "Configure Entra ID Diagnostic Settings to send SignInLogs to a Log Analytics workspace, Event Hub, or Storage Account.",
+        "tags": [
+          "diagnostics",
+          "logging",
+          "siem",
+          "ml1"
+        ]
+      },
+      {
+        "id": "E8-LOG-2",
+        "ML": "ML1",
+        "control": "Audit logs exported to SIEM/storage",
+        "staticStatus": null,
+        "statusExpression": "if ($AuditExported) { '[OK]' } else { '[FAIL]' }",
+        "detailTemplate": "{AuditLogDetail}",
+        "remediation": "Configure Entra ID Diagnostic Settings to send AuditLogs to a Log Analytics workspace, Event Hub, or Storage Account.",
+        "tags": [
+          "diagnostics",
+          "logging",
+          "audit",
+          "ml1"
+        ]
+      },
+      {
+        "id": "E8-LOG-3",
+        "ML": "ML2",
+        "control": "Non-interactive and SP logs exported",
+        "staticStatus": "[INFO]",
+        "detail": "Verify NonInteractiveUserSignInLogs and ServicePrincipalSignInLogs are also exported -- these capture service account and app authentication events.",
+        "remediation": "Add NonInteractiveUserSignInLogs and ServicePrincipalSignInLogs to Diagnostic Settings in addition to the standard SignInLogs.",
+        "tags": [
+          "diagnostics",
+          "logging",
+          "service-principal",
+          "ml2"
+        ]
+      },
+      {
+        "id": "E8-LOG-4",
+        "ML": "ML3",
+        "control": "Logs retained for 12+ months",
+        "staticStatus": "[INFO]",
+        "detail": "Verify log retention in the destination (Log Analytics workspace or storage account) is set to at least 12 months for audit/compliance purposes.",
+        "remediation": "Set Log Analytics retention to minimum 90 days interactive + 12 months archive, or configure long-term retention in a storage account.",
+        "tags": [
+          "diagnostics",
+          "retention",
+          "ml3"
+        ]
+      }
+    ]
+  },
+  "SSPR": {
+    "_section": "Self-Service Password Reset",
+    "_reference": "Essential Eight Strategy: Multi-Factor Authentication / User Credential Management",
+    "checks": [
+      {
+        "id": "E8-SSPR-1",
+        "ML": "ML2",
+        "control": "SSPR enabled for users",
+        "staticStatus": null,
+        "statusExpression": "if ($SSPREnabled -gt 0) { '[OK]' } else { '[WARN]' }",
+        "detailTemplate": "{SSPREnabled} user(s) have SSPR enabled. SSPR is required for Identity Protection user risk remediation.",
+        "remediation": "Enable SSPR for all users in Entra ID > Password Reset. Required for self-service remediation of user risk events.",
+        "tags": [
+          "sspr",
+          "password",
+          "ml2"
+        ]
+      },
+      {
+        "id": "E8-SSPR-2",
+        "ML": "ML2",
+        "control": "SSPR registration rate >= 80%",
+        "staticStatus": null,
+        "statusExpression": "if ($SSPRPct -ge 80) { '[OK]' } elseif ($SSPRPct -ge 50) { '[WARN]' } else { '[FAIL]' }",
+        "detailTemplate": "{SSPRRegistered} of {TotalUsers} users ({SSPRPct}%) have registered for SSPR. Target: 80%+ registration.",
+        "remediation": "Drive SSPR registration through a CA policy enforcing combined security info registration at sign-in.",
+        "tags": [
+          "sspr",
+          "registration",
+          "ml2"
+        ]
+      },
+      {
+        "id": "E8-SSPR-3",
+        "ML": "ML2",
+        "control": "SSPR uses strong authentication methods",
+        "staticStatus": "[INFO]",
+        "detail": "Verify SSPR does not allow weak methods (security questions, SMS only). Authenticator app or email+phone combination is recommended.",
+        "remediation": "In Entra ID > Password Reset > Authentication Methods, disable security questions and SMS-only reset. Require Microsoft Authenticator.",
+        "tags": [
+          "sspr",
+          "auth-methods",
+          "ml2"
+        ]
+      },
+      {
+        "id": "E8-SSPR-4",
+        "ML": "ML3",
+        "control": "SSPR registration enforced via CA",
+        "staticStatus": "[INFO]",
+        "detail": "Verify a Conditional Access policy enforces SSPR registration at sign-in for all users (combined security info registration).",
+        "remediation": "Create a CA policy targeting all users requiring combined security info registration as a session control.",
+        "tags": [
+          "sspr",
+          "conditional-access",
+          "ml3"
+        ]
+      }
+    ]
+  },
+  "IdentityProtection": {
+    "_section": "Identity Protection / Risk Policies",
+    "_reference": "Essential Eight Strategy: Multi-Factor Authentication / Incident Response",
+    "checks": [
+      {
+        "id": "E8-IP-1",
+        "ML": "ML2",
+        "control": "Sign-in risk policy enforced via CA",
+        "staticStatus": null,
+        "statusExpression": "if ($SignInRiskPolicies.Count -gt 0) { '[OK]' } else { '[FAIL]' }",
+        "detailTemplate": "{SignInRiskPolicies.Count} enforced CA policy/policies use sign-in risk conditions.",
+        "remediation": "Create a CA policy with Conditions > Sign-in risk > High/Medium, Grant > Require MFA or Block.",
+        "tags": [
+          "identity-protection",
+          "risk",
+          "conditional-access",
+          "ml2"
+        ]
+      },
+      {
+        "id": "E8-IP-2",
+        "ML": "ML2",
+        "control": "User risk policy enforced via CA",
+        "staticStatus": null,
+        "statusExpression": "if ($UserRiskPolicies.Count -gt 0) { '[OK]' } else { '[FAIL]' }",
+        "detailTemplate": "{UserRiskPolicies.Count} enforced CA policy/policies use user risk conditions.",
+        "remediation": "Create a CA policy with Conditions > User risk > High/Medium, Grant > Require password change.",
+        "tags": [
+          "identity-protection",
+          "risk",
+          "conditional-access",
+          "ml2"
+        ]
+      },
+      {
+        "id": "E8-IP-3",
+        "ML": "ML3",
+        "control": "High-risk sign-ins blocked/challenged",
+        "staticStatus": null,
+        "statusExpression": "if ($SignInRiskPolicies | Where-Object { $_.Conditions.SignInRiskLevels -contains 'high' }) { '[OK]' } else { '[WARN]' }",
+        "detail": "Verify that at least one enforced CA policy targets high sign-in risk with block or MFA grant control.",
+        "remediation": "Ensure the sign-in risk CA policy includes 'High' risk level and uses Block or Require MFA as the grant control.",
+        "tags": [
+          "identity-protection",
+          "risk",
+          "high-risk",
+          "ml3"
+        ]
+      },
+      {
+        "id": "E8-IP-4",
+        "ML": "ML3",
+        "control": "High-risk users require password reset",
+        "staticStatus": null,
+        "statusExpression": "if ($UserRiskPolicies | Where-Object { $_.Conditions.UserRiskLevels -contains 'high' }) { '[OK]' } else { '[WARN]' }",
+        "detail": "Verify that at least one enforced CA policy targets high user risk requiring password change.",
+        "remediation": "Ensure the user risk CA policy includes 'High' risk level with Require password change grant control.",
+        "tags": [
+          "identity-protection",
+          "risk",
+          "high-risk",
+          "ml3"
+        ]
+      },
+      {
+        "id": "E8-IP-5",
+        "ML": "ML3",
+        "control": "Sign-in risk policy covers medium and high risk levels",
+        "staticStatus": null,
+        "statusExpression": "if ($SignInRiskBlocksMedHigh) { '[OK]' } else { '[WARN]' }",
+        "detailTemplate": "{SignInRiskBlocksMedHighDetail}",
+        "remediation": "Ensure sign-in risk CA policy targets both medium and high risk with Block or Require MFA grant control.",
+        "tags": [
+          "identity-protection",
+          "sign-in-risk",
+          "ml3"
+        ]
+      }
+    ]
+  },
+  "Governance": {
+    "_section": "Identity Governance / Access Reviews",
+    "_reference": "Essential Eight Strategy: Restrict Administrative Privileges",
+    "checks": [
+      {
+        "id": "E8-GOV-1",
+        "ML": "ML2",
+        "control": "Access Reviews configured",
+        "staticStatus": null,
+        "statusExpression": "if ($HasReviews) { '[OK]' } else { '[FAIL]' }",
+        "detailTemplate": "{ReviewCount} access review definition(s) configured.",
+        "remediation": "Create access reviews for privileged roles and guest users in Entra ID Governance > Access Reviews.",
+        "tags": [
+          "governance",
+          "access-reviews",
+          "ml2"
+        ]
+      },
+      {
+        "id": "E8-GOV-2",
+        "ML": "ML2",
+        "control": "Privileged role reviews exist",
+        "staticStatus": "[INFO]",
+        "detail": "Verify that access reviews specifically target privileged directory roles (Global Admin, Privileged Role Admin, etc.).",
+        "remediation": "Create an access review targeting 'Members of a role' for high-privilege roles with at least annual frequency.",
+        "tags": [
+          "governance",
+          "access-reviews",
+          "roles",
+          "ml2"
+        ]
+      },
+      {
+        "id": "E8-GOV-3",
+        "ML": "ML3",
+        "control": "Reviews are recurring and auto-apply",
+        "staticStatus": null,
+        "statusExpression": "if ($HasReviews -and $RecurringReviews -gt 0) { '[OK]' } elseif ($HasReviews) { '[WARN]' } else { '[FAIL]' }",
+        "detailTemplate": "{RecurringReviews} recurring review(s). Ensure auto-apply is enabled so denied access is removed automatically.",
+        "remediation": "Configure access reviews as recurring (monthly/quarterly) and enable auto-apply results to remove denied access without manual intervention.",
+        "tags": [
+          "governance",
+          "access-reviews",
+          "recurring",
+          "ml3"
+        ]
+      },
+      {
+        "id": "E8-GOV-4",
+        "ML": "ML3",
+        "control": "Guest access reviewed regularly",
+        "staticStatus": "[INFO]",
+        "detail": "Verify a recurring access review covers all guest users to ensure external access is still required and appropriate.",
+        "remediation": "Create a recurring quarterly access review targeting all guest users with managers or owners as reviewers.",
+        "tags": [
+          "governance",
+          "access-reviews",
+          "guests",
+          "ml3"
+        ]
+      },
+      {
+        "id": "E8-GOV-5",
+        "ML": "ML3",
+        "control": "PIM requires approval for Global Administrator activation",
+        "staticStatus": null,
+        "statusExpression": "if ($GAApprovalRequired) { '[OK]' } else { '[WARN]' }",
+        "detailTemplate": "GA PIM activation requires approval: {GAApprovalState}.",
+        "remediation": "In PIM > Azure AD roles > Global Administrator > Settings, enable Require approval and assign approvers.",
+        "tags": [
+          "governance",
+          "pim",
+          "global-admin",
+          "ml3"
+        ]
+      },
+      {
+        "id": "E8-GOV-6",
+        "ML": "ML3",
+        "control": "Privileged role reviews exist and target directory roles",
+        "staticStatus": null,
+        "statusExpression": "if ($HasPrivRoleReviews) { '[OK]' } else { '[FAIL]' }",
+        "detailTemplate": "Privileged role access reviews: {PrivRoleReviewDetail}.",
+        "remediation": "Create access reviews targeting privileged directory roles in Governance > Access Reviews.",
+        "tags": [
+          "governance",
+          "access-reviews",
+          "roles",
+          "ml3"
+        ]
+      }
+    ]
+  },
+  "TenantSettings": {
+    "_section": "Tenant Settings / User Permissions",
+    "_reference": "Essential Eight Strategy: Application Control / Restrict Administrative Privileges",
+    "checks": [
+      {
+        "id": "E8-TEN-1",
+        "ML": "ML1",
+        "control": "Users cannot self-register applications",
+        "staticStatus": null,
+        "statusExpression": "if (-not $CanRegApps) { '[OK]' } else { '[WARN]' }",
+        "detailTemplate": "{CanRegAppsState}",
+        "remediation": "Set 'Users can register applications' to No in Entra ID > User settings to prevent unauthorised app registrations.",
+        "tags": [
+          "tenant-settings",
+          "app-registration",
+          "ml1"
+        ]
+      },
+      {
+        "id": "E8-TEN-2",
+        "ML": "ML2",
+        "control": "Guest invitations restricted to admins",
+        "staticStatus": null,
+        "statusExpression": "if ($InviteLevel -in @('adminsAndGuestInviters','none')) { '[OK]' } elseif ($InviteLevel -eq 'adminsGuestInvitersAndAllMembers') { '[WARN]' } else { '[FAIL]' }",
+        "detailTemplate": "Guest invite setting: {InviteLevel}. Restrict to admins only to prevent uncontrolled external access.",
+        "remediation": "In Entra ID > External Identities > External collaboration settings, set guest invite restriction to admins only.",
+        "tags": [
+          "tenant-settings",
+          "guests",
+          "ml2"
+        ]
+      },
+      {
+        "id": "E8-TEN-3",
+        "ML": "ML2",
+        "control": "Smart Lockout active for cloud accounts",
+        "staticStatus": "[OK]",
+        "detail": "Microsoft Entra Smart Lockout is always active for cloud-only accounts and blocks brute-force attacks. No configuration required.",
+        "remediation": "No action required. Smart Lockout is built-in for all cloud accounts.",
+        "tags": [
+          "tenant-settings",
+          "lockout",
+          "ml2"
+        ]
+      },
+      {
+        "id": "E8-TEN-4",
+        "ML": "ML3",
+        "control": "Custom banned password list configured",
+        "staticStatus": "[INFO]",
+        "detail": "Verify a custom banned password list is configured in Entra ID Password Protection to block organisation-specific weak passwords (e.g. company name variants).",
+        "remediation": "Navigate to Entra ID > Authentication Methods > Password Protection. Add organisation-specific terms to the custom banned password list.",
+        "tags": [
+          "tenant-settings",
+          "password",
+          "ml3"
+        ]
+      },
+      {
+        "id": "E8-TEN-5",
+        "ML": "ML2",
+        "control": "Non-admin users cannot create tenants",
+        "staticStatus": null,
+        "statusExpression": "if (-not $CanCreateTenants) { '[OK]' } else { '[WARN]' }",
+        "detailTemplate": "Non-admin tenant creation: {CanCreateTenantsState}.",
+        "remediation": "Set allowedToCreateTenants = false in Entra ID > User Settings.",
+        "tags": [
+          "tenant-settings",
+          "tenant-creation",
+          "ml2"
+        ]
+      },
+      {
+        "id": "E8-TEN-6",
+        "ML": "ML2",
+        "control": "User consent to apps restricted or disabled",
+        "staticStatus": null,
+        "statusExpression": "if ($UserConsentDisabled) { '[OK]' } elseif ($UserConsentVerifiedOnly) { '[WARN]' } else { '[FAIL]' }",
+        "detailTemplate": "User consent policy: {UserConsentPolicy}.",
+        "remediation": "Restrict user consent to verified publishers only, or disable entirely and use admin consent workflow.",
+        "tags": [
+          "tenant-settings",
+          "consent",
+          "ml2"
+        ]
+      },
+      {
+        "id": "E8-TEN-7",
+        "ML": "ML2",
+        "control": "Non-admin access to Entra admin portal restricted",
+        "staticStatus": null,
+        "statusExpression": "if ($RestrictAdminPortal) { '[OK]' } else { '[WARN]' }",
+        "detailTemplate": "Entra admin portal restriction: {RestrictAdminPortalState}.",
+        "remediation": "Restrict access to Entra admin center in Entra ID > User Settings.",
+        "tags": [
+          "tenant-settings",
+          "admin-portal",
+          "ml2"
+        ]
+      },
+      {
+        "id": "E8-TEN-8",
+        "ML": "ML1",
+        "control": "Password Hash Sync enabled for hybrid tenants",
+        "staticStatus": null,
+        "statusExpression": "if (-not $IsHybridTenant) { '[INFO]' } elseif ($PasswordHashSyncEnabled) { '[OK]' } else { '[WARN]' }",
+        "detailTemplate": "{PasswordHashSyncDetail}",
+        "remediation": "Enable Password Hash Sync in Azure AD Connect to enable leaked credential detection and auth resilience.",
+        "tags": [
+          "tenant-settings",
+          "hybrid",
+          "password-hash-sync",
+          "ml1"
+        ]
+      },
+      {
+        "id": "E8-TEN-9",
+        "ML": "ML2",
+        "control": "Dynamic group for guest users exists",
+        "staticStatus": null,
+        "statusExpression": "if ($GuestDynamicGroupExists) { '[OK]' } else { '[WARN]' }",
+        "detailTemplate": "{GuestDynamicGroupDetail}",
+        "remediation": "Create a dynamic group with rule (user.userType -eq 'Guest') for use in access reviews and CA policies.",
+        "tags": [
+          "tenant-settings",
+          "guests",
+          "dynamic-group",
+          "ml2"
+        ]
+      }
+    ]
+  }
+}

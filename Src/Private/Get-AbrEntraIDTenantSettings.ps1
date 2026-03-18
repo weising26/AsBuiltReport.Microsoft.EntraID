@@ -20,6 +20,121 @@ function Get-AbrEntraIDTenantSettings {
                     -Uri 'https://graph.microsoft.com/v1.0/policies/authorizationPolicy' `
                     -ErrorAction Stop
 
+                # ── New gap detections ───────────────────────────────────────────────
+                # Non-admin tenant creation
+                $CanCreateTenants      = ($AuthzPolicy.defaultUserRolePermissions.allowedToCreateTenants -eq $true)
+                $CanCreateTenantsState = if ($CanCreateTenants) { 'Allowed [WARN]' } else { 'Restricted [OK]' }
+
+                # Guest access level
+                $GuestRoleId = $AuthzPolicy.guestUserRoleId
+                $GuestAccessLevel = switch ($GuestRoleId) {
+                    '2af84b1e-32c8-42b7-82bc-daa82404023b' { 'mostRestrictive' }
+                    '10dae51f-b6af-4016-8d66-8c2a99b929b3' { 'limited' }
+                    'a0b1b346-4d3e-4e8b-98f8-753987be4970' { 'sameAsMembers' }
+                    default { 'unknown' }
+                }
+                $GuestAccessLevelDesc = switch ($GuestRoleId) {
+                    '2af84b1e-32c8-42b7-82bc-daa82404023b' { 'Most restricted (guests see only their own objects) [OK]' }
+                    '10dae51f-b6af-4016-8d66-8c2a99b929b3' { 'Limited access (default) [WARN] -- consider most restricted' }
+                    'a0b1b346-4d3e-4e8b-98f8-753987be4970' { 'Same access as members [FAIL] -- overly permissive' }
+                    default { $GuestRoleId }
+                }
+
+                # User consent to apps
+                $ConsentPolicies       = $AuthzPolicy.permissionGrantPoliciesAssigned
+                $UserConsentDisabled   = (-not $ConsentPolicies -or $ConsentPolicies.Count -eq 0 -or $ConsentPolicies -contains 'ManagePermissionGrantsForSelf.microsoft-user-default-low')
+                $UserConsentVerifiedOnly = ($ConsentPolicies -contains 'ManagePermissionGrantsForSelf.microsoft-verified-apps-only')
+                $UserConsentPolicy     = if ($UserConsentDisabled) { 'Disabled or admin-only [OK]' }
+                                         elseif ($UserConsentVerifiedOnly) { 'Allowed for verified publishers only [WARN]' }
+                                         else { 'Allowed for all apps [FAIL]' }
+
+                # Admin consent workflow
+                $AdminConsentWorkflowEnabled = $false
+                $AdminConsentWorkflowState   = 'Not configured [WARN]'
+                try {
+                    $ConsentWorkflow = Invoke-MgGraphRequest -Method GET `
+                        -Uri 'https://graph.microsoft.com/v1.0/policies/adminConsentRequestPolicy' `
+                        -ErrorAction SilentlyContinue
+                    $AdminConsentWorkflowEnabled = ($ConsentWorkflow.isEnabled -eq $true)
+                    $AdminConsentWorkflowState   = if ($AdminConsentWorkflowEnabled) { 'Enabled [OK]' } else { 'Disabled [WARN]' }
+                } catch { $AdminConsentWorkflowState = 'Unable to retrieve' }
+
+                # Per-user MFA count (from MFA section data if available, else approximate)
+                $PerUserMfaCount = if ($script:LegacyMfaEnabledCount) { $script:LegacyMfaEnabledCount } else { 0 }
+
+                # Custom banned password (from Password Protection section)
+                $CustomBannedPasswordEnabled = $false
+                $CustomBannedPasswordState   = '[INFO] Check Entra ID Password Protection blade'
+                try {
+                    $PwdProt = Invoke-MgGraphRequest -Method GET `
+                        -Uri 'https://graph.microsoft.com/beta/settings' -ErrorAction SilentlyContinue
+                    if ($PwdProt -and $PwdProt.value) {
+                        $PwdSetting = $PwdProt.value | Where-Object { $_.displayName -like '*Password*' } | Select-Object -First 1
+                        if ($PwdSetting) {
+                            $bannedVal = ($PwdSetting.values | Where-Object { $_.name -eq 'EnableBannedPasswordCheck' }).value
+                            $CustomBannedPasswordEnabled = ($bannedVal -eq 'True')
+                            $CustomBannedPasswordState   = if ($CustomBannedPasswordEnabled) { 'Enabled [OK]' } else { 'Not enabled [WARN]' }
+                        }
+                    }
+                } catch {}
+                # LinkedIn account connections
+                $LinkedInEnabled = $false
+                try {
+                    $LinkedInEnabled = ($AuthzPolicy.linkedInAccountConnectionsEnabled -eq $true)
+                } catch { $LinkedInEnabled = $false }
+                $LinkedInState = if ($LinkedInEnabled) { 'Enabled [WARN]' } else { 'Disabled [OK]' }
+
+                # Restrict non-admin access to Entra admin portal
+                $RestrictAdminPortal      = ($AuthzPolicy.blockMsolPowerShell -eq $true -or
+                                             $AuthzPolicy.defaultUserRolePermissions.allowedToCreateApps -eq $false)
+                try {
+                    $PortalResp = Invoke-MgGraphRequest -Method GET `
+                        -Uri 'https://graph.microsoft.com/beta/policies/authorizationPolicy' `
+                        -ErrorAction SilentlyContinue
+                    $RestrictAdminPortal = ($PortalResp.restrictNonAdminUsers -eq $true)
+                } catch {}
+                $RestrictAdminPortalState = if ($RestrictAdminPortal) { 'Restricted to admins [OK]' } else { 'Not restricted [WARN]' }
+
+                # Hybrid tenant + Password Hash Sync detection
+                $IsHybridTenant          = $false
+                $PasswordHashSyncEnabled  = $false
+                $PasswordHashSyncDetail   = 'Cloud-only tenant -- Password Hash Sync not applicable. [INFO]'
+                try {
+                    $OrgOnPrem = Invoke-MgGraphRequest -Method GET `
+                        -Uri 'https://graph.microsoft.com/v1.0/organization?$select=id,onPremisesSyncEnabled,onPremisesLastSyncDateTime' `
+                        -ErrorAction SilentlyContinue
+                    $OrgData = if ($OrgOnPrem.value) { $OrgOnPrem.value[0] } else { $OrgOnPrem }
+                    $IsHybridTenant = ($OrgData.onPremisesSyncEnabled -eq $true)
+                    if ($IsHybridTenant) {
+                        # Check if PHS is the sync method (onPremisesProvisioningErrors empty + no federation)
+                        $Domains2 = Invoke-MgGraphRequest -Method GET `
+                            -Uri 'https://graph.microsoft.com/v1.0/domains?$select=id,authenticationType' `
+                            -ErrorAction SilentlyContinue
+                        $FedDomains = if ($Domains2.value) { @($Domains2.value | Where-Object { $_.authenticationType -eq 'Federated' }).Count } else { 0 }
+                        $PasswordHashSyncEnabled = ($FedDomains -eq 0)  # no federated domains = managed auth (PHS/PTA)
+                        $PasswordHashSyncDetail  = if ($PasswordHashSyncEnabled) { "Hybrid tenant with managed authentication ($($FedDomains) federated domains). PHS likely enabled. [OK]" }
+                                                   else { "Hybrid tenant with $($FedDomains) federated domain(s). Verify PHS is enabled as fallback in Azure AD Connect. [WARN]" }
+                    }
+                } catch {}
+
+                # Dynamic group for guest users
+                $GuestDynamicGroupExists = $false
+                $GuestDynamicGroupDetail = 'No dynamic group found with membership rule targeting guest users. [WARN]'
+                try {
+                    $DynGroups = Invoke-MgGraphRequest -Method GET `
+                        -Uri "https://graph.microsoft.com/v1.0/groups?`$filter=groupTypes/any(c:c eq 'DynamicMembership')&`$select=id,displayName,membershipRule" `
+                        -ErrorAction SilentlyContinue
+                    if ($DynGroups -and $DynGroups.value) {
+                        $GuestGroup = $DynGroups.value | Where-Object { $_.membershipRule -like '*userType*guest*' -or $_.membershipRule -like '*userType -eq "Guest"*' } | Select-Object -First 1
+                        if ($GuestGroup) {
+                            $GuestDynamicGroupExists = $true
+                            $GuestDynamicGroupDetail = "Dynamic group '$($GuestGroup.displayName)' exists for guest users. [OK]"
+                        }
+                    }
+                } catch {}
+
+                # ── End new detections ───────────────────────────────────────────────
+
                 #region User Permission Settings
                 Section -Style Heading3 'User Permission Settings' {
                     Paragraph "The following settings control what standard users can do in tenant $TenantId. Overly permissive settings allow users to register apps, invite guests, and create groups without admin oversight."
@@ -62,9 +177,11 @@ function Get-AbrEntraIDTenantSettings {
                     BlankLine
 
                     try {
+                        # Note: externalIdentitiesPolicy returns BadRequest on some tenants/licences.
+                        # Use -ErrorAction Stop so the catch block can show a graceful placeholder.
                         $ExtCollab = Invoke-MgGraphRequest -Method GET `
                             -Uri 'https://graph.microsoft.com/v1.0/policies/externalIdentitiesPolicy' `
-                            -ErrorAction SilentlyContinue
+                            -ErrorAction Stop
 
                         $B2BObj = [System.Collections.ArrayList]::new()
                         $b2bInObj = [ordered] @{
@@ -97,7 +214,18 @@ function Get-AbrEntraIDTenantSettings {
                         $B2BObj | Table @B2BTableParams
                         $null = ($script:ExcelSheets['B2B Settings'] = $B2BObj)
                     } catch {
-                        Write-AbrSectionError -Section 'External Collaboration' -Message "$($_.Exception.Message)"
+                        # Endpoint not available on this tenant/licence - show placeholder
+                        $B2BObj = [System.Collections.ArrayList]::new()
+                        $b2bFallback = [ordered] @{
+                            'Allow External Users to Leave Tenant' = 'N/A -- externalIdentitiesPolicy endpoint not available'
+                            'Allow Deleted Users to Be Re-invited' = 'N/A'
+                            'Guest Invite Restriction'             = if ($AuthzPolicy.allowInvitesFrom) { $AuthzPolicy.allowInvitesFrom } else { 'N/A' }
+                            'Guest User Access Level'              = if ($AuthzPolicy.guestUserRoleId)  { $AuthzPolicy.guestUserRoleId  } else { 'N/A' }
+                        }
+                        $null = $B2BObj.Add([pscustomobject]$b2bFallback)
+                        $B2BTableParams = @{ Name = "External Collaboration Settings - $TenantId"; List = $true; ColumnWidths = 42, 58 }
+                        if ($Report.ShowTableCaptions) { $B2BTableParams['Caption'] = "- $($B2BTableParams.Name)" }
+                        $B2BObj | Table @B2BTableParams
                     }
                 }
                 #endregion
@@ -152,27 +280,57 @@ function Get-AbrEntraIDTenantSettings {
                     BlankLine
                     $CanRegApps   = $AuthzPolicy.defaultUserRolePermissions.allowedToCreateApps -eq $true
                     $InviteLevel  = $AuthzPolicy.allowInvitesFrom
-                    $E8TenChecks = @(
-                        [pscustomobject]@{ 'ML'='ML1'; 'Control'='Users cannot self-register applications';  'Status'=if(-not $CanRegApps){'[OK]'}else{'[WARN]'}; 'Detail'=if(-not $CanRegApps){'App registration restricted to admins.'}else{'Users can register apps without admin approval -- attackers can create malicious apps to exfiltrate data.'} }
-                        [pscustomobject]@{ 'ML'='ML2'; 'Control'='Guest invitations restricted to admins';  'Status'=if($InviteLevel -in @('adminsAndGuestInviters','none')){'[OK]'}elseif($InviteLevel -eq 'adminsGuestInvitersAndAllMembers'){'[WARN]'}else{'[FAIL]'}; 'Detail'="Guest invite setting: $InviteLevel. Restrict to admins only to prevent uncontrolled external access." }
-                        [pscustomobject]@{ 'ML'='ML2'; 'Control'='Smart Lockout active for cloud accounts'; 'Status'='[OK]'; 'Detail'='Microsoft Entra Smart Lockout is always active for cloud-only accounts and blocks brute-force attacks.' }
-                        [pscustomobject]@{ 'ML'='ML3'; 'Control'='Custom banned password list configured';  'Status'='[INFO]'; 'Detail'='Verify a custom banned password list is configured in Entra ID Password Protection to block organisation-specific weak passwords (e.g. company name variants).' }
-                    )
+                    #region ACSC E8 Assessment (definitions from Src/Compliance/ACSC.E8.json)
+                    $CanRegAppsState = if ($CanRegApps) { 'Users CAN register apps -- restrict to admins [WARN]' } else { 'Restricted to admins [OK]' }
+                    $_ComplianceVars = @{
+                        'CanRegApps'                  = $CanRegApps
+                        'CanRegAppsDetail'            = $CanRegAppsDetail
+                        'CanRegAppsState'             = $CanRegAppsState
+                        'InviteLevel'                 = $InviteLevel
+                        'CanCreateTenants'            = $CanCreateTenants
+                        'CanCreateTenantsState'       = $CanCreateTenantsState
+                        'GuestAccessLevel'            = $GuestAccessLevel
+                        'GuestAccessLevelDesc'        = $GuestAccessLevelDesc
+                        'UserConsentDisabled'         = $UserConsentDisabled
+                        'UserConsentVerifiedOnly'     = $UserConsentVerifiedOnly
+                        'UserConsentPolicy'           = $UserConsentPolicy
+                        'AdminConsentWorkflowEnabled' = $AdminConsentWorkflowEnabled
+                        'AdminConsentWorkflowState'   = $AdminConsentWorkflowState
+                        'PerUserMfaCount'             = $PerUserMfaCount
+                        'CustomBannedPasswordEnabled'  = $CustomBannedPasswordEnabled
+                        'CustomBannedPasswordState'    = $CustomBannedPasswordState
+                        'LinkedInEnabled'              = $LinkedInEnabled
+                        'LinkedInState'                = $LinkedInState
+                        'RestrictAdminPortal'          = $RestrictAdminPortal
+                        'RestrictAdminPortalState'     = $RestrictAdminPortalState
+                        'IsHybridTenant'               = $IsHybridTenant
+                        'PasswordHashSyncEnabled'      = $PasswordHashSyncEnabled
+                        'PasswordHashSyncDetail'       = $PasswordHashSyncDetail
+                        'GuestDynamicGroupExists'      = $GuestDynamicGroupExists
+                        'GuestDynamicGroupDetail'      = $GuestDynamicGroupDetail
+                    }
+                    $E8TenChecks = Build-AbrComplianceChecks `
+                        -Definitions (Get-AbrE8Checks -Section 'TenantSettings') `
+                        -Framework E8 `
+                        -CallerVariables $_ComplianceVars
                     New-AbrE8AssessmentTable -Checks $E8TenChecks -Name 'Tenant Settings' -TenantId $TenantId
-                    $null = ($script:ExcelSheets['E8 Tenant Settings'] = $E8TenChecks)
+                    # Consolidated into ACSC E8 Assessment sheet
+                    if ($E8TenChecks) { $null = $script:E8AllChecks.AddRange([object[]](@($E8TenChecks | Select-Object @{N='Section';E={'Tenant Settings'}}, ML, Control, Status, Detail ))) }
+                    #endregion
                 }
                 if ($script:IncludeCISBaseline) {
                     BlankLine
                     Paragraph "CIS Microsoft 365 Foundations Benchmark Assessment -- Tenant Settings:"
                     BlankLine
-                    $CISTenChecks = @(
-                        [pscustomobject]@{ 'CISControl'='5.1.1'; 'Level'='L1'; 'Status'=if(-not $CanRegApps){'[OK]'}else{'[WARN]'}; 'Detail'="Ensure users cannot register applications. Current setting: $(if($CanRegApps){'Users CAN register apps -- restrict to admins'}else{'Restricted to admins [OK]'})." }
-                        [pscustomobject]@{ 'CISControl'='5.1.2'; 'Level'='L1'; 'Status'=if($InviteLevel -in @('adminsAndGuestInviters','none')){'[OK]'}elseif($InviteLevel -eq 'adminsGuestInvitersAndAllMembers'){'[WARN]'}else{'[FAIL]'}; 'Detail'="Ensure only admins can invite guest users. Current setting: $InviteLevel." }
-                        [pscustomobject]@{ 'CISControl'='5.2.1'; 'Level'='L1'; 'Status'='[INFO]'; 'Detail'='Ensure admin consent workflow is enabled so users can request admin approval for app permissions rather than being blocked.' }
-                        [pscustomobject]@{ 'CISControl'='5.2.2'; 'Level'='L2'; 'Status'='[INFO]'; 'Detail'='Ensure user consent to apps is disabled or restricted to verified publishers only (set in Entra ID > Enterprise Apps > Consent and permissions).' }
-                    )
+                    #region CIS Assessment (definitions from Src/Compliance/CIS.M365.json)
+                    $CISTenChecks = Build-AbrComplianceChecks `
+                        -Definitions (Get-AbrCISChecks -Section 'TenantSettings') `
+                        -Framework CIS `
+                        -CallerVariables $_ComplianceVars
                     New-AbrCISAssessmentTable -Checks $CISTenChecks -Name 'Tenant Settings' -TenantId $TenantId
-                    $null = ($script:ExcelSheets['CIS Tenant Settings'] = $CISTenChecks)
+                    # Consolidated into CIS Assessment sheet
+                    if ($CISTenChecks) { $null = $script:CISAllChecks.AddRange([object[]](@($CISTenChecks | Select-Object @{N='Section';E={'Tenant Settings'}}, CISControl, Level, Status, Detail ))) }
+                    #endregion
                 }
                 #endregion
 

@@ -8,7 +8,7 @@ function Get-AbrEntraIDConditionalAccess {
           - Named Locations (IP ranges, countries)
           - Policy summary statistics
     .NOTES
-        Version:        0.1.0
+        Version:        0.1.20
         Author:         Pai Wei Sing
     #>
     [CmdletBinding()]
@@ -90,7 +90,6 @@ function Get-AbrEntraIDConditionalAccess {
                             # Grant controls
                             $GrantCtrl     = $Policy.GrantControls
                             $BuiltInCtrl   = if ($GrantCtrl.BuiltInControls) { $GrantCtrl.BuiltInControls -join ', ' } else { '--' }
-                            $Operator      = if ($GrantCtrl.Operator) { $GrantCtrl.Operator } else { '--' }
 
                             # Session controls
                             $SessionCtrl   = $Policy.SessionControls
@@ -152,7 +151,7 @@ function Get-AbrEntraIDConditionalAccess {
                     if ($InfoLevel.ConditionalAccess -ge 2) {
                         foreach ($Policy in ($CAPolicies | Sort-Object DisplayName)) {
                             try {
-                                Section -Style Heading1 $Policy.DisplayName {
+                                Section -Style Heading3 $Policy.DisplayName {
                                     Paragraph "Logicalis implemented the Conditional Access policy '$($Policy.DisplayName)' with the following configuration."
                                     BlankLine
 
@@ -280,8 +279,48 @@ function Get-AbrEntraIDConditionalAccess {
                 BlankLine
                 try {
                     $Enabled     = @($CAPolicies | Where-Object { $_.State -eq 'enabled' })
-                    $ReportOnly  = @($CAPolicies | Where-Object { $_.State -eq 'enabledForReportingButNotEnforced' })
-                    $Disabled    = @($CAPolicies | Where-Object { $_.State -eq 'disabled' })
+
+                    # --- New CIS v5 / E8 CA checks ---
+                    # Sign-in frequency + no persistent browser for admin-targeted policies
+                    $AdminSessionPolicy = $false
+                    $AdminSessionPolicyDetail = 'No CA policy found targeting admin roles with sign-in frequency <= 4 hours and non-persistent browser session.'
+                    foreach ($P in $Enabled) {
+                        if ($P.Conditions.Users.IncludeRoles.Count -gt 0 -and $P.SessionControls.SignInFrequency -ne $null) {
+                            $FreqHours = if ($P.SessionControls.SignInFrequency.Type -eq 'hours') { $P.SessionControls.SignInFrequency.Value } else { $P.SessionControls.SignInFrequency.Value * 24 }
+                            $NoPersist = ($P.SessionControls.PersistentBrowser.IsEnabled -eq $false -or $P.SessionControls.PersistentBrowser.Mode -eq 'never')
+                            if ($FreqHours -le 4 -and $NoPersist) {
+                                $AdminSessionPolicy = $true
+                                $AdminSessionPolicyDetail = "Policy '$($P.DisplayName)' enforces sign-in frequency ($FreqHours h) and non-persistent browser sessions for admin roles. [OK]"
+                                break
+                            }
+                        }
+                    }
+
+                    # Device code flow blocked
+                    $DeviceCodeBlockPolicy = $false
+                    $DeviceCodeBlockDetail = 'No CA policy found blocking the device code authentication flow.'
+                    foreach ($P in $Enabled) {
+                        if ($P.Conditions.AdditionalProperties.authenticationFlows.transferMethods -contains 'deviceCodeFlow' -and
+                            $P.GrantControls.BuiltInControls -contains 'block') {
+                            $DeviceCodeBlockPolicy = $true
+                            $DeviceCodeBlockDetail = "Policy '$($P.DisplayName)' blocks device code flow. [OK]"
+                            break
+                        }
+                    }
+
+                    # MFA registration requires managed device (User Action: registerOrJoinDevices)
+                    $MfaRegistrationDevicePolicy = $false
+                    $MfaRegistrationDevicePolicyDetail = 'No CA policy found requiring managed device for MFA/security info registration.'
+                    foreach ($P in $Enabled) {
+                        $Actions = $P.Conditions.Applications.IncludeUserActions
+                        if ($Actions -contains 'urn:user:registerdevice' -or $Actions -contains 'urn:user:registersecurityinfo') {
+                            if ($P.GrantControls.BuiltInControls -contains 'compliantDevice' -or $P.GrantControls.BuiltInControls -contains 'domainJoinedDevice') {
+                                $MfaRegistrationDevicePolicy = $true
+                                $MfaRegistrationDevicePolicyDetail = "Policy '$($P.DisplayName)' requires managed device for security info registration. [OK]"
+                                break
+                            }
+                        }
+                    }
 
                     # MFA for all users (enforced)
                     $MFAAllEnforced = @($Enabled | Where-Object {
@@ -302,57 +341,98 @@ function Get-AbrEntraIDConditionalAccess {
                     $DevCompliance = @($Enabled | Where-Object {
                         $_.GrantControls.BuiltInControls -contains 'compliantDevice'
                     })
-                    # Auth strength (phishing-resistant)
+                    # Auth strength (phishing-resistant) - any user
                     $PhishResistantCA = @($Enabled | Where-Object {
                         $_.GrantControls.AuthenticationStrength -ne $null
                     })
+                    # Auth strength specifically targeting admin roles
+                    $PhishResistantAdminCA = @($Enabled | Where-Object {
+                        $_.Conditions.Users.IncludeRoles.Count -gt 0 -and
+                        $_.GrantControls.AuthenticationStrength -ne $null
+                    })
+                    $PhishResistantAdminPolicy = $PhishResistantAdminCA.Count -gt 0
+                    $PhishResistantAdminDetail = if ($PhishResistantAdminPolicy) {
+                        "$($PhishResistantAdminCA.Count) policy/policies enforce phishing-resistant MFA Auth Strength for admin roles. [OK]"
+                    } else { 'No CA policy enforces phishing-resistant MFA Authentication Strength for admin roles. [WARN]' }
 
-                    $E8CAChecks = @(
-                        [pscustomobject]@{
-                            'ML'     = 'ML1'
-                            'Control'= 'CA policies exist and are enforced'
-                            'Status' = if ($Enabled.Count -gt 0) { '[OK]' } elseif ($ReportOnly.Count -gt 0) { '[WARN]' } else { '[FAIL]' }
-                            'Detail' = "$($Enabled.Count) enforced, $($ReportOnly.Count) report-only, $($Disabled.Count) disabled. $(if($ReportOnly.Count -gt 0){'Report-only policies provide NO protection -- enforce them.'})"
-                        }
-                        [pscustomobject]@{
-                            'ML'     = 'ML1'
-                            'Control'= 'MFA required for all users (enforced)'
-                            'Status' = if ($MFAAllEnforced.Count -gt 0) { '[OK]' } else { '[FAIL]' }
-                            'Detail' = if ($MFAAllEnforced.Count -gt 0) { "$($MFAAllEnforced.Count) enforced CA policy/policies require MFA for all users." } else { 'No enforced CA policy requires MFA for all users. This is a critical gap.' }
-                        }
-                        [pscustomobject]@{
-                            'ML'     = 'ML2'
-                            'Control'= 'Legacy authentication blocked (enforced)'
-                            'Status' = if ($LegacyBlocked.Count -gt 0) { '[OK]' } else { '[FAIL]' }
-                            'Detail' = if ($LegacyBlocked.Count -gt 0) { "$($LegacyBlocked.Count) policy/policies block legacy auth protocols. Password spray risk mitigated." } else { 'No enforced policy blocks legacy authentication. High risk of password spray and brute-force attacks via SMTP/IMAP/POP3.' }
-                        }
-                        [pscustomobject]@{
-                            'ML'     = 'ML2'
-                            'Control'= 'MFA required for admin roles (enforced)'
-                            'Status' = if ($MFAAdmins.Count -gt 0) { '[OK]' } else { '[FAIL]' }
-                            'Detail' = if ($MFAAdmins.Count -gt 0) { "$($MFAAdmins.Count) enforced CA policy/policies target admin roles with MFA." } else { 'No enforced CA policy specifically targets admin roles with MFA. Admins may sign in without MFA.' }
-                        }
-                        [pscustomobject]@{
-                            'ML'     = 'ML2'
-                            'Control'= 'No report-only policies (all enforced)'
-                            'Status' = if ($ReportOnly.Count -eq 0) { '[OK]' } else { '[WARN]' }
-                            'Detail' = if ($ReportOnly.Count -eq 0) { 'No report-only policies detected.' } else { "$($ReportOnly.Count) policy/policies in report-only mode -- these provide ZERO protection. Enforce or remove." }
-                        }
-                        [pscustomobject]@{
-                            'ML'     = 'ML3'
-                            'Control'= 'Device compliance required via CA'
-                            'Status' = if ($DevCompliance.Count -gt 0) { '[OK]' } else { '[WARN]' }
-                            'Detail' = if ($DevCompliance.Count -gt 0) { "$($DevCompliance.Count) policy/policies require device compliance. Non-compliant devices are blocked." } else { 'No CA policy requires device compliance. Unmanaged/non-compliant devices can access resources.' }
-                        }
-                        [pscustomobject]@{
-                            'ML'     = 'ML3'
-                            'Control'= 'Phishing-resistant MFA enforced via Auth Strength'
-                            'Status' = if ($PhishResistantCA.Count -gt 0) { '[OK]' } else { '[FAIL]' }
-                            'Detail' = if ($PhishResistantCA.Count -gt 0) { "$($PhishResistantCA.Count) policy/policies use Authentication Strength to enforce phishing-resistant MFA." } else { 'No CA policy enforces phishing-resistant MFA via Authentication Strength. ACSC ML3 requires phishing-resistant MFA.' }
-                        }
-                    )
+                    # --- Fix: derive correctly-named compliance vars from computed values ---
+                    $EnabledPolicyCount  = $EnabledPolicies
+                    $ReportOnlyCount     = $ReportOnlyPolicies
+                    $MfaAllUsersPolicy   = $MFAAllEnforced.Count -gt 0
+                    $MfaAllUsersPolicyDetail = if ($MFAAllEnforced.Count -gt 0) {
+                        "$($MFAAllEnforced.Count) enforced CA policy/policies require MFA for All Users. [OK]"
+                    } else { 'No enforced CA policy found requiring MFA for All Users targeting All Cloud Apps. [FAIL]' }
+                    $LegacyBlockPolicy   = $LegacyBlocked.Count -gt 0
+                    $LegacyBlockDetail   = if ($LegacyBlocked.Count -gt 0) {
+                        "$($LegacyBlocked.Count) enforced CA policy/policies block legacy authentication clients. [OK]"
+                    } else { 'No enforced CA policy found blocking legacy authentication (Exchange ActiveSync / Other clients). [FAIL]' }
+                    $MfaAdminPolicy      = $MFAAdmins.Count -gt 0
+                    $MfaAdminPolicyDetail = if ($MFAAdmins.Count -gt 0) {
+                        "$($MFAAdmins.Count) enforced CA policy/policies require MFA for admin roles. [OK]"
+                    } else { 'No enforced CA policy found requiring MFA for admin directory roles. [FAIL]' }
+                    $DeviceCompliancePolicy = $DevCompliance.Count -gt 0
+                    $DeviceCompliancePolicyDetail = if ($DevCompliance.Count -gt 0) {
+                        "$($DevCompliance.Count) enforced CA policy/policies require device compliance. [OK]"
+                    } else { 'No enforced CA policy found requiring device compliance. [WARN]' }
+                    $PhishResistantStrengthPolicy = $PhishResistantCA.Count -gt 0
+                    $PhishResistantStrengthDetail = if ($PhishResistantCA.Count -gt 0) {
+                        "$($PhishResistantCA.Count) enforced CA policy/policies use Authentication Strength (phishing-resistant MFA). [OK]"
+                    } else { 'No enforced CA policy uses Authentication Strength with phishing-resistant MFA. [WARN]' }
+
+                    # CIS 5.2.2.8: Sign-in risk blocks medium AND high
+                    $SignInRiskMedHighPolicy = ($Enabled | Where-Object {
+                        $_.Conditions.SignInRiskLevels -contains 'medium' -and
+                        $_.Conditions.SignInRiskLevels -contains 'high' -and
+                        ($_.GrantControls.BuiltInControls -contains 'block' -or $_.GrantControls.BuiltInControls -contains 'mfa')
+                    }).Count -gt 0
+                    $SignInRiskMedHighDetail = if ($SignInRiskMedHighPolicy) {
+                        'CA policy blocks/challenges medium and high sign-in risk. [OK]'
+                    } else { 'No CA policy found blocking medium+high sign-in risk. [WARN]' }
+
+                    # CIS 5.2.2.11: Sign-in frequency for Intune enrollment
+                    $IntuneEnrollFreqPolicy = ($Enabled | Where-Object {
+                        $_.Conditions.Applications.IncludeUserActions -contains 'urn:user:registerdevice' -and
+                        $_.SessionControls.SignInFrequency -ne $null
+                    }).Count -gt 0
+                    $IntuneEnrollFreqDetail = if ($IntuneEnrollFreqPolicy) {
+                        'CA policy sets sign-in frequency for Intune device enrollment. [OK]'
+                    } else { 'No CA policy sets sign-in frequency for Intune enrollment user action. [WARN]' }
+
+                    #region ACSC E8 Assessment (definitions from Src/Compliance/ACSC.E8.json)
+                    $_ComplianceVars = @{
+                        'EnabledPolicyCount'             = $EnabledPolicyCount
+                        'ReportOnlyCount'                = $ReportOnlyCount
+                        'MfaAllUsersPolicy'              = $MfaAllUsersPolicy
+                        'MfaAllUsersPolicyDetail'        = $MfaAllUsersPolicyDetail
+                        'LegacyBlockPolicy'              = $LegacyBlockPolicy
+                        'LegacyBlockDetail'              = $LegacyBlockDetail
+                        'MfaAdminPolicy'                 = $MfaAdminPolicy
+                        'MfaAdminPolicyDetail'           = $MfaAdminPolicyDetail
+                        'DeviceCompliancePolicy'         = $DeviceCompliancePolicy
+                        'DeviceCompliancePolicyDetail'   = $DeviceCompliancePolicyDetail
+                        'PhishResistantStrengthPolicy'   = $PhishResistantStrengthPolicy
+                        'PhishResistantStrengthDetail'   = $PhishResistantStrengthDetail
+                        'AdminSessionPolicy'             = $AdminSessionPolicy
+                        'AdminSessionPolicyDetail'       = $AdminSessionPolicyDetail
+                        'DeviceCodeBlockPolicy'          = $DeviceCodeBlockPolicy
+                        'DeviceCodeBlockDetail'          = $DeviceCodeBlockDetail
+                        'MfaRegistrationDevicePolicy'    = $MfaRegistrationDevicePolicy
+                        'MfaRegistrationDevicePolicyDetail' = $MfaRegistrationDevicePolicyDetail
+                        'SignInRiskMedHighPolicy'        = $SignInRiskMedHighPolicy
+                        'SignInRiskMedHighDetail'        = $SignInRiskMedHighDetail
+                        'IntuneEnrollFreqPolicy'          = $IntuneEnrollFreqPolicy
+                        'IntuneEnrollFreqDetail'          = $IntuneEnrollFreqDetail
+                        'PhishResistantAdminPolicy'       = $PhishResistantAdminPolicy
+                        'PhishResistantAdminDetail'       = $PhishResistantAdminDetail
+                    }
+                    $E8CAChecks = Build-AbrComplianceChecks `
+                        -Definitions (Get-AbrE8Checks -Section 'ConditionalAccess') `
+                        -Framework E8 `
+                        -CallerVariables $_ComplianceVars
                     New-AbrE8AssessmentTable -Checks $E8CAChecks -Name 'Conditional Access' -TenantId $TenantId
-                    $null = ($script:ExcelSheets['E8 CA Assessment'] = $E8CAChecks)
+                    # Consolidated into ACSC E8 Assessment sheet
+                    if ($E8CAChecks) { $null = $script:E8AllChecks.AddRange([object[]](@($E8CAChecks | Select-Object @{N='Section';E={'Conditional Access'}}, ML, Control, Status, Detail ))) }
+                    #endregion
                 } catch {
                     Write-AbrSectionError -Section 'E8 CA Assessment' -Message "$($_.Exception.Message)"
                 }
@@ -364,46 +444,15 @@ function Get-AbrEntraIDConditionalAccess {
                     Paragraph "CIS Microsoft 365 Foundations Benchmark Assessment -- Conditional Access:"
                     BlankLine
                     try {
-                        $CISCAChecks = @(
-                            [pscustomobject]@{
-                                'CISControl' = '1.1.1'
-                                'Level'      = 'L1'
-                                'Status'     = if ($MFAAllEnforced.Count -gt 0) { '[OK]' } else { '[FAIL]' }
-                                'Detail'     = "Ensure that Conditional Access policies require MFA for all users. $($MFAAllEnforced.Count) enforced policy/policies currently require MFA for all users."
-                            }
-                            [pscustomobject]@{
-                                'CISControl' = '1.1.2'
-                                'Level'      = 'L1'
-                                'Status'     = if ($MFAAdmins.Count -gt 0) { '[OK]' } else { '[FAIL]' }
-                                'Detail'     = "Ensure that Conditional Access policies require MFA for all administrative roles. $($MFAAdmins.Count) enforced policy/policies target admin roles with MFA."
-                            }
-                            [pscustomobject]@{
-                                'CISControl' = '1.3.1'
-                                'Level'      = 'L1'
-                                'Status'     = if ($LegacyBlocked.Count -gt 0) { '[OK]' } else { '[FAIL]' }
-                                'Detail'     = "Ensure legacy authentication is blocked via Conditional Access. $($LegacyBlocked.Count) enforced policy/policies block legacy authentication protocols."
-                            }
-                            [pscustomobject]@{
-                                'CISControl' = '2.1.1'
-                                'Level'      = 'L2'
-                                'Status'     = if ($DevCompliance.Count -gt 0) { '[OK]' } else { '[WARN]' }
-                                'Detail'     = "Ensure device compliance is required via Conditional Access before granting access. $($DevCompliance.Count) policy/policies enforce device compliance."
-                            }
-                            [pscustomobject]@{
-                                'CISControl' = '1.1.9'
-                                'Level'      = 'L1'
-                                'Status'     = if ($ReportOnly.Count -eq 0) { '[OK]' } else { '[WARN]' }
-                                'Detail'     = "Ensure no CA policies are left in report-only mode. $($ReportOnly.Count) policy/policies are in report-only mode (no enforcement)."
-                            }
-                            [pscustomobject]@{
-                                'CISControl' = '1.1.10'
-                                'Level'      = 'L2'
-                                'Status'     = if ($PhishResistantCA.Count -gt 0) { '[OK]' } else { '[WARN]' }
-                                'Detail'     = "Ensure Conditional Access uses Authentication Strength policies for phishing-resistant MFA enforcement. $($PhishResistantCA.Count) policy/policies use Authentication Strength."
-                            }
-                        )
+                        #region CIS Assessment (definitions from Src/Compliance/CIS.M365.json)
+                        $CISCAChecks = Build-AbrComplianceChecks `
+                            -Definitions (Get-AbrCISChecks -Section 'ConditionalAccess') `
+                            -Framework CIS `
+                            -CallerVariables $_ComplianceVars
                         New-AbrCISAssessmentTable -Checks $CISCAChecks -Name 'Conditional Access' -TenantId $TenantId
-                        $null = ($script:ExcelSheets['CIS CA Assessment'] = $CISCAChecks)
+                        # Consolidated into CIS Assessment sheet
+                    if ($CISCAChecks) { $null = $script:CISAllChecks.AddRange([object[]](@($CISCAChecks | Select-Object @{N='Section';E={'Conditional Access'}}, CISControl, Level, Status, Detail ))) }
+                        #endregion
                     } catch {
                         Write-AbrSectionError -Section 'CIS CA Assessment' -Message "$($_.Exception.Message)"
                     }

@@ -26,6 +26,18 @@ function Get-AbrEntraIDIdentityProtection {
                     $_.Conditions.UserRiskLevels.Count -gt 0 -and $_.State -eq 'enabled'
                 })
 
+                # Medium+high risk coverage (CIS 5.2.2.8)
+                $SignInRiskBlocksMedHigh = $false
+                $SignInRiskBlocksMedHighDetail = 'No CA policy found covering both medium and high sign-in risk levels. [WARN]'
+                foreach ($P in $SignInRiskPolicies) {
+                    $levels = $P.Conditions.SignInRiskLevels
+                    if ($levels -contains 'medium' -and $levels -contains 'high') {
+                        $SignInRiskBlocksMedHigh = $true
+                        $SignInRiskBlocksMedHighDetail = "Policy '$($P.DisplayName)' covers medium and high sign-in risk. [OK]"
+                        break
+                    }
+                }
+
                 $RiskPolicySumObj = [System.Collections.ArrayList]::new()
                 $riskSumInObj = [ordered] @{
                     'Sign-In Risk CA Policies (Enforced)' = $SignInRiskPolicies.Count
@@ -154,26 +166,36 @@ function Get-AbrEntraIDIdentityProtection {
                 if ($script:IncludeACSCe8) {
                     Paragraph "ACSC Essential Eight Maturity Level Assessment -- Identity Protection:"
                     BlankLine
-                    $E8IPChecks = @(
-                        [pscustomobject]@{ 'ML'='ML2'; 'Control'='Sign-in risk policy enforced via CA';   'Status'=if($SignInRiskPolicies.Count -gt 0){'[OK]'}else{'[FAIL]'}; 'Detail'="$($SignInRiskPolicies.Count) enforced CA policy/policies use sign-in risk conditions. Risk-based CA blocks or challenges sign-ins from unfamiliar locations, anonymous IPs, and malware-linked IPs." }
-                        [pscustomobject]@{ 'ML'='ML2'; 'Control'='User risk policy enforced via CA';     'Status'=if($UserRiskPolicies.Count -gt 0){'[OK]'}else{'[FAIL]'}; 'Detail'="$($UserRiskPolicies.Count) enforced CA policy/policies use user risk conditions. User risk policy blocks or requires password change for accounts showing signs of compromise." }
-                        [pscustomobject]@{ 'ML'='ML3'; 'Control'='High-risk sign-ins blocked/challenged';'Status'=if($SignInRiskPolicies | Where-Object { $_.Conditions.SignInRiskLevels -contains 'high' }){'[OK]'}else{'[WARN]'}; 'Detail'='Verify that at least one enforced CA policy targets high sign-in risk with block or MFA grant control.' }
-                        [pscustomobject]@{ 'ML'='ML3'; 'Control'='High-risk users require password reset';'Status'=if($UserRiskPolicies | Where-Object { $_.Conditions.UserRiskLevels -contains 'high' }){'[OK]'}else{'[WARN]'}; 'Detail'='Verify that at least one enforced CA policy targets high user risk requiring password change.' }
-                    )
+                    #region ACSC E8 Assessment (definitions from Src/Compliance/ACSC.E8.json)
+                    $_ComplianceVars = @{
+                        'SignInRiskPolicies'           = $SignInRiskPolicies
+                        'UserRiskPolicies'             = $UserRiskPolicies
+                        'AtRisk'                       = $AtRisk
+                        'SignInRiskBlocksMedHigh'      = $SignInRiskBlocksMedHigh
+                        'SignInRiskBlocksMedHighDetail'= $SignInRiskBlocksMedHighDetail
+                    }
+                    $E8IPChecks = Build-AbrComplianceChecks `
+                        -Definitions (Get-AbrE8Checks -Section 'IdentityProtection') `
+                        -Framework E8 `
+                        -CallerVariables $_ComplianceVars
                     New-AbrE8AssessmentTable -Checks $E8IPChecks -Name 'Identity Protection' -TenantId $TenantId
-                    $null = ($script:ExcelSheets['E8 Identity Protection'] = $E8IPChecks)
+                    # Consolidated into ACSC E8 Assessment sheet
+                    if ($E8IPChecks) { $null = $script:E8AllChecks.AddRange([object[]](@($E8IPChecks | Select-Object @{N='Section';E={'Identity Protection'}}, ML, Control, Status, Detail ))) }
+                    #endregion
                 }
                 if ($script:IncludeCISBaseline) {
                     BlankLine
                     Paragraph "CIS Microsoft 365 Foundations Benchmark Assessment -- Identity Protection:"
                     BlankLine
-                    $CISIPChecks = @(
-                        [pscustomobject]@{ 'CISControl'='1.2.1'; 'Level'='L2'; 'Status'=if($SignInRiskPolicies.Count -gt 0){'[OK]'}else{'[FAIL]'}; 'Detail'="Ensure sign-in risk policy is enabled via Conditional Access. $($SignInRiskPolicies.Count) risk-based sign-in policy/policies enforced." }
-                        [pscustomobject]@{ 'CISControl'='1.2.2'; 'Level'='L2'; 'Status'=if($UserRiskPolicies.Count -gt 0){'[OK]'}else{'[FAIL]'}; 'Detail'="Ensure user risk policy is enabled via Conditional Access. $($UserRiskPolicies.Count) risk-based user policy/policies enforced." }
-                        [pscustomobject]@{ 'CISControl'='1.2.3'; 'Level'='L2'; 'Status'=if($AtRisk -eq 0){'[OK]'}elseif($AtRisk -le 5){'[WARN]'}else{'[FAIL]'}; 'Detail'="Ensure risky users are investigated and remediated promptly. $AtRisk user(s) currently at risk or confirmed compromised." }
-                    )
+                    #region CIS Assessment (definitions from Src/Compliance/CIS.M365.json)
+                    $CISIPChecks = Build-AbrComplianceChecks `
+                        -Definitions (Get-AbrCISChecks -Section 'IdentityProtection') `
+                        -Framework CIS `
+                        -CallerVariables $_ComplianceVars
                     New-AbrCISAssessmentTable -Checks $CISIPChecks -Name 'Identity Protection' -TenantId $TenantId
-                    $null = ($script:ExcelSheets['CIS Identity Protection'] = $CISIPChecks)
+                    # Consolidated into CIS Assessment sheet
+                    if ($CISIPChecks) { $null = $script:CISAllChecks.AddRange([object[]](@($CISIPChecks | Select-Object @{N='Section';E={'Identity Protection'}}, CISControl, Level, Status, Detail ))) }
+                    #endregion
                 }
                 #endregion
 

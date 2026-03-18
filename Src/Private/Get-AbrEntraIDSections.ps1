@@ -28,7 +28,8 @@ function Get-AbrEntraIDSecuritySection {
     param ([Parameter(Mandatory)][string]$TenantId)
 
     $anyEnabled = ($InfoLevel.MFA -ge 1 -or $InfoLevel.AuthenticationMethods -ge 1 -or
-                   $InfoLevel.ConditionalAccess -ge 1 -or $InfoLevel.Roles -ge 1)
+                   $InfoLevel.ConditionalAccess -ge 1 -or $InfoLevel.Roles -ge 1 -or
+                   $InfoLevel.SSPR -ge 1 -or $InfoLevel.IdentityProtection -ge 1)
     if (-not $anyEnabled) { return }
 
     Section -Style Heading1 'Security' {
@@ -53,6 +54,21 @@ function Get-AbrEntraIDSecuritySection {
         if ($InfoLevel.Roles -ge 1) {
             Write-Host '    - Working on Directory Roles sub-section.'
             Get-AbrEntraIDRoles -TenantId $TenantId
+        }
+
+        # SSPR and Identity Protection logically belong under Security
+        if ($InfoLevel.SSPR -ge 1) {
+            Write-Host '    - Working on SSPR sub-section.'
+            Get-AbrEntraIDSSPR -TenantId $TenantId
+        }
+
+        if ($InfoLevel.IdentityProtection -ge 1) {
+            if ($script:TenantHasP2 -or $script:TenantHasP2 -eq $null) {
+                Write-Host '    - Working on Identity Protection sub-section.'
+                Get-AbrEntraIDIdentityProtection -TenantId $TenantId
+            } else {
+                Write-Host '    - Skipping Identity Protection (no Entra ID P2 licence detected).' -ForegroundColor Yellow
+            }
         }
     }
 }
@@ -100,6 +116,10 @@ function Get-AbrEntraIDGovernanceSection {
     [CmdletBinding()]
     param ([Parameter(Mandatory)][string]$TenantId)
     if ($InfoLevel.Governance -lt 1) { return }
+    if (-not ($script:TenantHasGovernance -or $script:TenantHasGovernance -eq $null)) {
+        Write-Host '- Skipping Identity Governance section (no Governance licence detected).' -ForegroundColor Yellow
+        return
+    }
     Get-AbrEntraIDGovernance -TenantId $TenantId
 }
 
@@ -114,7 +134,11 @@ function Get-AbrEntraIDTenantSettingsSection {
     [CmdletBinding()]
     param ([Parameter(Mandatory)][string]$TenantId)
     if ($InfoLevel.TenantSettings -lt 1) { return }
-    Get-AbrEntraIDTenantSettings -TenantId $TenantId
+    Section -Style Heading1 'Tenant Settings' {
+        Paragraph "The following section documents the tenant-level security settings configured in $TenantId."
+        BlankLine
+        Get-AbrEntraIDTenantSettings -TenantId $TenantId
+    }
 }
 
 function Get-AbrEntraIDSSPRSection {

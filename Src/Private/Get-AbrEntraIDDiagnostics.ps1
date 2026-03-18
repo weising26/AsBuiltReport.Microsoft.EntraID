@@ -8,7 +8,7 @@ function Get-AbrEntraIDDiagnostics {
     }
 
     process {
-        Section -Style Heading2 'Diagnostic Settings & Audit Logging' {
+        Section -Style Heading1 'Diagnostic Settings & Audit Logging' {
             Paragraph "The following section documents whether Entra ID sign-in logs and audit logs are being exported to a SIEM or Log Analytics workspace for tenant $TenantId. Log export is critical for security monitoring, incident response, and compliance."
             BlankLine
 
@@ -79,31 +79,65 @@ function Get-AbrEntraIDDiagnostics {
                 if ($script:IncludeACSCe8) {
                     Paragraph "ACSC Essential Eight Maturity Level Assessment -- Audit Logging:"
                     BlankLine
-                    $E8DiagChecks = @(
-                        [pscustomobject]@{ 'ML'='ML1'; 'Control'='Sign-in logs exported to SIEM/storage';  'Status'=if($SignInExported){'[OK]'}else{'[FAIL]'}; 'Detail'=if($SignInExported){'Sign-in logs are being exported.'}else{'Sign-in logs are NOT exported. Without log export, failed sign-in attempts, impossible travel, and credential attacks cannot be detected.'} }
-                        [pscustomobject]@{ 'ML'='ML1'; 'Control'='Audit logs exported to SIEM/storage';    'Status'=if($AuditExported){'[OK]'}else{'[FAIL]'}; 'Detail'=if($AuditExported){'Audit logs are being exported.'}else{'Audit logs are NOT exported. Without audit logs, admin actions, role changes, and policy modifications cannot be reviewed.'} }
-                        [pscustomobject]@{ 'ML'='ML2'; 'Control'='Non-interactive and SP logs exported';   'Status'='[INFO]'; 'Detail'='Verify NonInteractiveUserSignInLogs and ServicePrincipalSignInLogs are also exported -- these capture service account and app authentication events.' }
-                        [pscustomobject]@{ 'ML'='ML3'; 'Control'='Logs retained for 12+ months';           'Status'='[INFO]'; 'Detail'='Verify log retention in the destination (Log Analytics workspace or storage account) is set to at least 12 months for audit/compliance purposes.' }
-                    )
+                    #region ACSC E8 Assessment (definitions from Src/Compliance/ACSC.E8.json)
+                    $_ComplianceVars = @{
+                        'SignInExported' = $SignInExported
+                        'AuditExported' = $AuditExported
+                        'SignInLogDetail' = $SignInLogDetail
+                        'AuditLogDetail' = $AuditLogDetail
+                        'SignInConfigDetail' = $SignInConfigDetail
+                        'AuditConfigDetail' = $AuditConfigDetail
+                    }
+                    $E8DiagChecks = Build-AbrComplianceChecks `
+                        -Definitions (Get-AbrE8Checks -Section 'Diagnostics') `
+                        -Framework E8 `
+                        -CallerVariables $_ComplianceVars
                     New-AbrE8AssessmentTable -Checks $E8DiagChecks -Name 'Diagnostic Settings' -TenantId $TenantId
-                    $null = ($script:ExcelSheets['E8 Diagnostics'] = $E8DiagChecks)
+                    # Consolidated into ACSC E8 Assessment sheet
+                    if ($E8DiagChecks) { $null = $script:E8AllChecks.AddRange([object[]](@($E8DiagChecks | Select-Object @{N='Section';E={'Diagnostics'}}, ML, Control, Status, Detail ))) }
+                    #endregion
                 }
                 if ($script:IncludeCISBaseline) {
                     BlankLine
                     Paragraph "CIS Microsoft 365 Foundations Benchmark Assessment -- Diagnostic Settings:"
                     BlankLine
-                    $CISDiagChecks = @(
-                        [pscustomobject]@{ 'CISControl'='6.1.1'; 'Level'='L1'; 'Status'=if($SignInExported){'[OK]'}else{'[FAIL]'}; 'Detail'="Ensure Microsoft Entra ID sign-in activity logs are sent to a SIEM or Log Analytics. $(if(-not $SignInExported){'Not currently configured.'})" }
-                        [pscustomobject]@{ 'CISControl'='6.1.2'; 'Level'='L1'; 'Status'=if($AuditExported){'[OK]'}else{'[FAIL]'}; 'Detail'="Ensure Microsoft Entra ID audit logs are exported. $(if(-not $AuditExported){'Not currently configured.'})" }
-                        [pscustomobject]@{ 'CISControl'='6.1.3'; 'Level'='L2'; 'Status'='[INFO]'; 'Detail'='Ensure log retention is at least 90 days in the destination workspace (CIS recommends 90 days minimum, ACSC recommends 12 months).' }
-                    )
+                    #region CIS Assessment (definitions from Src/Compliance/CIS.M365.json)
+                    $CISDiagChecks = Build-AbrComplianceChecks `
+                        -Definitions (Get-AbrCISChecks -Section 'Diagnostics') `
+                        -Framework CIS `
+                        -CallerVariables $_ComplianceVars
                     New-AbrCISAssessmentTable -Checks $CISDiagChecks -Name 'Diagnostic Settings' -TenantId $TenantId
-                    $null = ($script:ExcelSheets['CIS Diagnostics'] = $CISDiagChecks)
+                    # Consolidated into CIS Assessment sheet
+                    if ($CISDiagChecks) { $null = $script:CISAllChecks.AddRange([object[]](@($CISDiagChecks | Select-Object @{N='Section';E={'Diagnostics'}}, CISControl, Level, Status, Detail ))) }
+                    #endregion
                 }
                 #endregion
 
             } catch {
-                Write-AbrSectionError -Section 'Diagnostic Settings' -Message "Diagnostic Settings require Azure Monitor API access. This may require an additional Azure RBAC role (Monitoring Reader) on the subscription. Error: $($_.Exception.Message)"
+                # Azure Monitor API requires Monitoring Reader RBAC on the subscription.
+                # Show a clear advisory table rather than a raw error message.
+                $errMsg = $_.Exception.Message
+                $IsUnauthorized = $errMsg -like '*Unauthorized*' -or $errMsg -like '*Forbidden*' -or $errMsg -like '*403*' -or $errMsg -like '*401*'
+
+                $NotAvailObj = [System.Collections.ArrayList]::new()
+                $null = $NotAvailObj.Add([pscustomobject][ordered]@{
+                    'Item'   = 'Diagnostic Settings'
+                    'Status' = if ($IsUnauthorized) { '[NOT AVAILABLE]' } else { '[ERROR]' }
+                    'Detail' = if ($IsUnauthorized) {
+                        'Azure Monitor API access is required to read Diagnostic Settings. ' +
+                        'Assign the Monitoring Reader role on the Azure subscription to the account running this report, ' +
+                        'then re-run to see log export configuration. ' +
+                        'Without log export to Log Analytics or a SIEM, security events cannot be detected or investigated.'
+                    } else { $errMsg }
+                })
+                $null = (& { if ($HealthCheck.EntraID.ConditionalAccess) {
+                    $null = ($NotAvailObj | Set-Style -Style Warning | Out-Null)
+                }})
+                $NotAvailTableParams = @{ Name = "Diagnostic Settings - $TenantId"; List = $false; ColumnWidths = 22, 12, 66 }
+                if ($Report.ShowTableCaptions) { $NotAvailTableParams['Caption'] = "- $($NotAvailTableParams.Name)" }
+                $NotAvailObj | Table @NotAvailTableParams
+
+                Write-AbrDebugLog "Diagnostic Settings unavailable: $errMsg" 'WARN' 'DIAGNOSTICS'
             }
         } # end Section Diagnostics
     }

@@ -24,10 +24,10 @@ function Invoke-AsBuiltReport.Microsoft.EntraID {
           Roles, Devices, etc.) for use in audits and remediation tracking.
 
     .NOTES
-        Version:        0.1.1
+        Version:        0.1.20
         Author:         Pai Wei Sing
-        Twitter:        @paiwsing
-        Github:         paiwsing
+        Twitter:        @weising17
+        Github:         weising26
 
     .LINK
         https://github.com/AsBuiltReport/AsBuiltReport.Microsoft.EntraID
@@ -46,6 +46,42 @@ function Invoke-AsBuiltReport.Microsoft.EntraID {
     )
 
     Write-ReportModuleInfo -ModuleName 'Microsoft.EntraID'
+
+    #---------------------------------------------------------------------------------------------#
+    #  Safety stubs -- if Helpers.ps1 failed to parse these functions won't exist.               #
+    #  Define them inline so the module never terminates on a missing helper.                     #
+    #---------------------------------------------------------------------------------------------#
+    if (-not (Get-Command Write-TranscriptLog -ErrorAction SilentlyContinue)) {
+        function script:Write-TranscriptLog {
+            param([string]$Message, [string]$Level = 'INFO', [string]$Section = 'MAIN')
+            try {
+                $ts = Get-Date -Format 'yyyy-MM-dd HH:mm:ss'
+                $line = "  [$ts] [$Level] [$Section] $Message"
+                if ($script:TranscriptLogPath -and (Test-Path (Split-Path $script:TranscriptLogPath -Parent) -ErrorAction SilentlyContinue)) {
+                    Add-Content -Path $script:TranscriptLogPath -Value $line -ErrorAction SilentlyContinue
+                }
+            } catch {}
+        }
+        Write-Host '  [WARN] Write-TranscriptLog not loaded from Helpers.ps1 -- using inline stub. Re-install module to resolve.' -ForegroundColor Yellow
+    }
+    if (-not (Get-Command Write-AbrDebugLog -ErrorAction SilentlyContinue)) {
+        function script:Write-AbrDebugLog {
+            param([string]$Message, [string]$Level = 'DEBUG', [string]$Section = 'MAIN')
+            try {
+                $ts = Get-Date -Format 'yyyy-MM-dd HH:mm:ss.fff'
+                if ($script:ErrorLogPath -and (Test-Path (Split-Path $script:ErrorLogPath -Parent) -ErrorAction SilentlyContinue)) {
+                    Add-Content -Path $script:ErrorLogPath -Value "  [DBG-WRN] [$ts] [$Level] [$Section] $Message" -ErrorAction SilentlyContinue
+                }
+            } catch {}
+        }
+    }
+    if (-not (Get-Command Write-AbrSectionError -ErrorAction SilentlyContinue)) {
+        function script:Write-AbrSectionError {
+            param([string]$Section, [string]$Message)
+            Paragraph "Unable to retrieve data for this section. Error: $Message"
+            Write-Host "  [SECTION ERROR] [$Section] $Message" -ForegroundColor Red
+        }
+    }
 
     #---------------------------------------------------------------------------------------------#
     #                            Dependency Module Version Check                                  #
@@ -152,8 +188,16 @@ function Invoke-AsBuiltReport.Microsoft.EntraID {
         Write-Host "  - Compliance frameworks: none enabled (set Options.ComplianceFrameworks in JSON to enable)" -ForegroundColor DarkGray
     }
 
+    # Load compliance check definitions from JSON files in Src/Compliance/
+    # Populates $script:E8Definitions and $script:CISDefinitions used by Build-AbrComplianceChecks.
+    Initialize-AbrComplianceFrameworks
+
     # Excel export sheet collector -- populated by each Get-Abr* function
     $script:ExcelSheets   = [System.Collections.Specialized.OrderedDictionary]::new()
+    # Compliance check accumulators -- each section appends rows with a Section column.
+    # Consolidated into two sheets ('ACSC E8 Assessment' + 'CIS Assessment') at export time.
+    $script:E8AllChecks  = [System.Collections.ArrayList]::new()
+    $script:CISAllChecks = [System.Collections.ArrayList]::new()
 
     #---------------------------------------------------------------------------------------------#
     #                                   Transcript Log Setup                                      #
@@ -172,9 +216,14 @@ function Invoke-AsBuiltReport.Microsoft.EntraID {
     $script:TranscriptLogPath = Join-Path $script:TranscriptOutputFolder "EntraID_Transcript_${TranscriptTimestamp}.log"
     $script:ErrorLogPath      = Join-Path $script:TranscriptOutputFolder "EntraID_Errors_${TranscriptTimestamp}.log"
 
-    # Start PowerShell transcript - captures ALL console output including warnings
+    # Stop any transcript still running from a previous report run in this PS session.
+    # Without this, Start-Transcript silently reuses the previous file on repeated runs.
+    try { Stop-Transcript -ErrorAction SilentlyContinue | Out-Null } catch {}
+
+    # Start a fresh transcript for this run. -Force creates a new file even if one
+    # already exists at the same path (e.g. two runs within the same second).
     try {
-        Start-Transcript -Path $script:TranscriptLogPath -Append -ErrorAction Stop | Out-Null
+        Start-Transcript -Path $script:TranscriptLogPath -Force -ErrorAction Stop | Out-Null
         Write-Host "  - Transcript log: $script:TranscriptLogPath" -ForegroundColor Cyan
     } catch {
         Write-Warning "  - Could not start transcript: $($_.Exception.Message)"
@@ -243,6 +292,8 @@ function Invoke-AsBuiltReport.Microsoft.EntraID {
         Write-TranscriptLog "Starting Entra ID report for tenant: $System" 'INFO' 'MAIN'
         Write-AbrDebugLog "Starting report for tenant: $System" 'INFO' 'MAIN'
 
+        try {   # <-- try/finally ensures Stop-Transcript always runs, even on crash
+
         #region Resolve UPN
         $ResolvedUPN = $null
         if ($Options.UserPrincipalName -and (Test-UserPrincipalName -UserPrincipalName $Options.UserPrincipalName)) {
@@ -267,13 +318,16 @@ function Invoke-AsBuiltReport.Microsoft.EntraID {
         #region Retrieve Tenant Info
         Write-Host "  - Retrieving tenant information..."
         try {
-            $MgOrg = Get-MgOrganization -ErrorAction Stop | Select-Object -First 1
-            $script:TenantId      = $MgOrg.Id
-            $script:TenantDomain  = ($MgOrg.VerifiedDomains | Where-Object { $_.IsDefault }).Name
+            # Use Invoke-MgGraphRequest directly to avoid Get-MgOrganization triggering
+            # internal sub-requests that fail with MissingApiVersionParameter on SDK v2.28
+            $OrgResp = Invoke-MgGraphRequest -Method GET `
+                -Uri 'https://graph.microsoft.com/v1.0/organization?$select=id,displayName,verifiedDomains,countryLetterCode,preferredLanguage,createdDateTime' `
+                -ErrorAction Stop
+            $MgOrg = if ($OrgResp.value) { $OrgResp.value[0] } else { $OrgResp }
+            $script:TenantId      = $MgOrg.id
+            $script:TenantDomain  = ($MgOrg.verifiedDomains | Where-Object { $_.isDefault }).name
             if (-not $script:TenantDomain) { $script:TenantDomain = $System }
-            # Use the organisation display name for the Heading1 title (e.g. "Contoso")
-            # Fall back to domain if DisplayName is empty
-            $script:TenantName    = if ($MgOrg.DisplayName) { $MgOrg.DisplayName } else { $script:TenantDomain }
+            $script:TenantName    = if ($MgOrg.displayName) { $MgOrg.displayName } else { $script:TenantDomain }
             Write-Host "  - Tenant: $($script:TenantName) / $($script:TenantDomain) ($($script:TenantId))" -ForegroundColor Cyan
             Write-TranscriptLog "Tenant identified: $($script:TenantName) / $($script:TenantDomain) ($($script:TenantId))" 'INFO' 'MAIN'
             Write-AbrDebugLog "Tenant: $($script:TenantName) / $($script:TenantDomain) ($($script:TenantId))" 'INFO' 'MAIN'
@@ -283,6 +337,33 @@ function Invoke-AsBuiltReport.Microsoft.EntraID {
             $script:TenantName    = $System
             Write-TranscriptLog "Unable to retrieve tenant info from Graph. Using '$System' as identifier." 'WARNING' 'MAIN'
             Write-AbrDebugLog "Unable to retrieve tenant info: $($_.Exception.Message)" 'WARN' 'MAIN'
+        }
+
+        # Detect P2 / Governance licence upfront so downstream sections can gate themselves.
+        # Sets $script:TenantHasP2 and $script:TenantHasGovernance used by Identity Protection,
+        # Governance, and Diagnostics sections to skip gracefully when licence is absent.
+        $script:TenantHasP2         = $false
+        $script:TenantHasGovernance = $false
+        try {
+            $LicResp = Invoke-MgGraphRequest -Method GET `
+                -Uri 'https://graph.microsoft.com/v1.0/subscribedSkus?$select=skuPartNumber,capabilityStatus' `
+                -ErrorAction SilentlyContinue
+            $SkuList = if ($LicResp.value) { $LicResp.value } else { @() }
+            # P2 SKU identifiers (AAD P2 standalone, E5, M365 E5, EMS E5, A5 Education)
+            $P2Skus  = @('AAD_PREMIUM_P2','ENTERPRISEPREMIUM','ENTERPRISEPREMIUM_NOPSTNCONF',
+                         'SPE_E5','M365EDU_A5_FACULTY','M365EDU_A5_STUDENT',
+                         'EMSPREMIUM','EMS_EDU_FACULTY','IDENTITY_THREAT_PROTECTION')
+            $GovSkus = @('AAD_PREMIUM_P2','ENTERPRISEPREMIUM','SPE_E5',
+                         'IDENTITY_GOVERNANCE','AAD_IDENTITY_GOVERNANCE')
+            $ActiveSkus = $SkuList | Where-Object { $_.capabilityStatus -eq 'Enabled' }
+            $script:TenantHasP2         = ($ActiveSkus | Where-Object { $P2Skus  -contains $_.skuPartNumber }).Count -gt 0
+            $script:TenantHasGovernance = ($ActiveSkus | Where-Object { $GovSkus -contains $_.skuPartNumber }).Count -gt 0
+            if ($script:TenantHasP2)         { Write-Host '  - Licence: Entra ID P2 detected -- Identity Protection section enabled'  -ForegroundColor Cyan }
+            if ($script:TenantHasGovernance) { Write-Host '  - Licence: Identity Governance detected -- Governance section enabled'   -ForegroundColor Cyan }
+            if (-not $script:TenantHasP2)    { Write-Host '  - Licence: No Entra ID P2 -- Identity Protection section will be skipped' -ForegroundColor Yellow }
+            if (-not $script:TenantHasGovernance) { Write-Host '  - Licence: No Governance licence -- Governance section will be skipped' -ForegroundColor Yellow }
+        } catch {
+            Write-AbrDebugLog "Licence check failed: $($_.Exception.Message)" 'WARN' 'MAIN'
         }
         #endregion
 
@@ -296,6 +377,30 @@ function Invoke-AsBuiltReport.Microsoft.EntraID {
         # Safety guard: ensure TenantName/TenantDomain are never null/empty
         if (-not $script:TenantName)   { $script:TenantName   = $System }
         if (-not $script:TenantDomain) { $script:TenantDomain = $System }
+
+        #---------------------------------------------------------------------------------------------#
+        #  Pre-compute all charts BEFORE sections run.                                               #
+        #  PScribo's Document{} scriptblock overrides the pipeline for the entire call stack,        #
+        #  so ANY if/foreach/try inside a called function returns booleans into the PScribo          #
+        #  pipeline, causing "The term 'if' is not recognized" errors.                               #
+        #  Solution: generate all PNG Base64 strings here (outside Document{} context),             #
+        #  store in $script: variables, then inside Section blocks just call bare Image/BlankLine.   #
+        #---------------------------------------------------------------------------------------------#
+        Write-Host '- Pre-computing charts...'
+        $script:Charts = @{}
+        if (Get-Command New-AbrDonutChart -ErrorAction SilentlyContinue) {
+            try {
+                # Gather data needed for charts from already-retrieved tenant data
+                # MFA chart — uses registration data retrieved in MFA section; defer until data available
+                # These will be set by each section after data collection via $script:ChartData hashtable
+                $script:ChartData = @{}
+                Write-Host '  - Chart engine ready.' -ForegroundColor DarkGray
+            } catch {
+                Write-AbrDebugLog "Chart pre-init failed: $($_.Exception.Message)" 'WARN' 'CHART'
+            }
+        } else {
+            Write-Host '  - Chart functions not loaded -- charts will be skipped.' -ForegroundColor DarkYellow
+        }
 
         # Tenant Overview
         if ($InfoLevel.TenantOverview -ge 1) {
@@ -327,19 +432,7 @@ function Invoke-AsBuiltReport.Microsoft.EntraID {
         }
 
         # SSPR
-        if ($InfoLevel.SSPR -ge 1) {
-            Write-Host '- Working on SSPR section.'
-            Write-AbrDebugLog 'Starting SSPR section' 'DEBUG' 'SECTION'
-            Get-AbrEntraIDSSPRSection -TenantId $script:TenantName
-        }
-
-        # Identity Protection (risk users, risk policies)
-        if ($InfoLevel.IdentityProtection -ge 1) {
-            Write-Host '- Working on Identity Protection section.'
-            Write-AbrDebugLog 'Starting IdentityProtection section' 'DEBUG' 'SECTION'
-            Get-AbrEntraIDIdentityProtectionSection -TenantId $script:TenantName
-        }
-
+        # Identity Protection (risk users, risk policies) -- requires Entra ID P2
         # Security Posture & Advisory
         if ($InfoLevel.MFA -ge 1 -or $InfoLevel.ConditionalAccess -ge 1) {
             Write-Host '- Working on Security Posture & Advisory section.'
@@ -361,11 +454,15 @@ function Invoke-AsBuiltReport.Microsoft.EntraID {
             Get-AbrEntraIDDevicesSection -TenantId $script:TenantName
         }
 
-        # Identity Governance (Access Reviews, Entitlement Mgmt, Terms of Use)
+        # Identity Governance (Access Reviews, Entitlement Mgmt, Terms of Use) -- requires P2/Governance
         if ($InfoLevel.Governance -ge 1) {
-            Write-Host '- Working on Identity Governance section.'
-            Write-AbrDebugLog 'Starting Governance section' 'DEBUG' 'SECTION'
-            Get-AbrEntraIDGovernanceSection -TenantId $script:TenantName
+            if ($script:TenantHasGovernance -or $script:TenantHasGovernance -eq $null) {
+                Write-Host '- Working on Identity Governance section.'
+                Write-AbrDebugLog 'Starting Governance section' 'DEBUG' 'SECTION'
+                Get-AbrEntraIDGovernanceSection -TenantId $script:TenantName
+            } else {
+                Write-Host '- Skipping Identity Governance section (Entra ID P2 / Governance licence not detected).' -ForegroundColor Yellow
+            }
         }
 
         # Diagnostic Settings & Audit Logging
@@ -378,18 +475,19 @@ function Invoke-AsBuiltReport.Microsoft.EntraID {
         #---------------------------------------------------------------------------------------------#
         #                    PScribo Document Structure Audit (always runs)                          #
         #---------------------------------------------------------------------------------------------#
-        # Audits the live document tree for empty sections/tables that crash the Word exporter.
-        # Runs before Excel export so the error log path is not yet set -- output goes to host only.
-        # The full audit with log file output runs again after the output folder is resolved below.
         Write-Host "" 
         Write-Host "- Running PScribo document structure audit..." -ForegroundColor Yellow
-        # PScribo exposes the document via $Document in the scriptblock scope
+        # Note: $Document is a PScribo-internal variable scoped to the Document{} block.
+        # It is not accessible here after the block completes, so the audit is best-effort.
         try {
-            if (Get-Command Invoke-PScriboDocumentAudit -ErrorAction SilentlyContinue) {
-                $script:AuditProblems = Invoke-PScriboDocumentAudit -Document $Document -LogPath $null
+            if ((Get-Command Invoke-PScriboDocumentAudit -ErrorAction SilentlyContinue) -and
+                (Get-Variable -Name 'Document' -Scope Script -ErrorAction SilentlyContinue)) {
+                $script:AuditProblems = Invoke-PScriboDocumentAudit -Document $script:Document -LogPath $null
+            } else {
+                Write-Host "  [AUDIT] Document audit skipped (document variable not in scope -- normal behaviour)." -ForegroundColor DarkGray
             }
         } catch {
-            Write-Host "  [AUDIT] Audit skipped: $($_.Exception.Message)" -ForegroundColor DarkYellow
+            Write-Host "  [AUDIT] Audit skipped: $($_.Exception.Message)" -ForegroundColor DarkGray
         }
         # Resolved here so both Excel and the debug log writer always have a valid path,
         # regardless of which one runs first or whether Excel sheets were collected.
@@ -434,6 +532,15 @@ function Invoke-AsBuiltReport.Microsoft.EntraID {
         #---------------------------------------------------------------------------------------------#
         #                                     Excel Export                                            #
         #---------------------------------------------------------------------------------------------#
+        # Consolidate all E8 and CIS compliance check rows into two summary sheets.
+        # Each row has a Section column so the reader can filter by area.
+        if ($script:E8AllChecks -and $script:E8AllChecks.Count -gt 0) {
+            $script:ExcelSheets['ACSC E8 Assessment'] = $script:E8AllChecks
+        }
+        if ($script:CISAllChecks -and $script:CISAllChecks.Count -gt 0) {
+            $script:ExcelSheets['CIS Assessment'] = $script:CISAllChecks
+        }
+
         if ($script:ExcelSheets -and $script:ExcelSheets.Count -gt 0) {
             Write-Host " "
             Write-Host "- Exporting data to Excel workbook..."
@@ -485,12 +592,16 @@ function Invoke-AsBuiltReport.Microsoft.EntraID {
             }
         }
 
-        # Stop transcript
-        if ($script:TranscriptLogPath) {
-            try {
-                Stop-Transcript -ErrorAction SilentlyContinue | Out-Null
-                Write-Host "  - Transcript saved to: $script:TranscriptLogPath" -ForegroundColor Cyan
-            } catch {}
+        } finally {
+            # Always stop the transcript, even if the report crashed mid-run.
+            # This guarantees the log file is complete and flushed to disk,
+            # and prevents the next run from reusing this session's transcript.
+            if ($script:TranscriptLogPath) {
+                try {
+                    Stop-Transcript -ErrorAction SilentlyContinue | Out-Null
+                    Write-Host "  - Transcript saved to: $script:TranscriptLogPath" -ForegroundColor Cyan
+                } catch {}
+            }
         }
 
     } #endregion foreach Target loop

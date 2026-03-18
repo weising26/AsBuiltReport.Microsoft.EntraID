@@ -20,20 +20,22 @@ function Get-AbrEntraIDSSPR {
                     -Uri 'https://graph.microsoft.com/v1.0/policies/authenticationMethodsPolicy' `
                     -ErrorAction SilentlyContinue
 
-                # Get SSPR enabled state from directory settings
-                $DirSettings = Invoke-MgGraphRequest -Method GET `
-                    -Uri 'https://graph.microsoft.com/v1.0/settings' `
-                    -ErrorAction SilentlyContinue
-
                 # Get SSPR registration from credential registration details
-                $SSPRRegDetails = Invoke-MgGraphRequest -Method GET `
-                    -Uri "https://graph.microsoft.com/v1.0/reports/credentialUserRegistrationDetails?`$top=999" `
-                    -ErrorAction SilentlyContinue
-
-                $AllSSPRReg = if ($SSPRRegDetails -and $SSPRRegDetails.value) { $SSPRRegDetails.value } else { @() }
-                while ($SSPRRegDetails.'@odata.nextLink') {
-                    $SSPRRegDetails = Invoke-MgGraphRequest -Method GET -Uri $SSPRRegDetails.'@odata.nextLink' -ErrorAction Stop
-                    $AllSSPRReg += $SSPRRegDetails.value
+                # Requires Reports.Read.All -- falls back gracefully if not available
+                $AllSSPRReg = @()
+                try {
+                    $SSPRRegDetails = Invoke-MgGraphRequest -Method GET `
+                        -Uri "https://graph.microsoft.com/v1.0/reports/credentialUserRegistrationDetails?`$top=999" `
+                        -ErrorAction Stop
+                    $AllSSPRReg = if ($SSPRRegDetails -and $SSPRRegDetails.value) { $SSPRRegDetails.value } else { @() }
+                    while ($SSPRRegDetails.'@odata.nextLink') {
+                        $SSPRRegDetails = Invoke-MgGraphRequest -Method GET -Uri $SSPRRegDetails.'@odata.nextLink' -ErrorAction Stop
+                        $AllSSPRReg += $SSPRRegDetails.value
+                    }
+                } catch {
+                    # Reports.Read.All not granted or endpoint unavailable -- SSPR registration counts will show as 0
+                    Write-PScriboMessage -IsWarning "SSPR registration data unavailable (requires Reports.Read.All): $($_.Exception.Message)"
+                    $AllSSPRReg = @()
                 }
 
                 $TotalUsers      = @($AllSSPRReg).Count
@@ -87,27 +89,35 @@ function Get-AbrEntraIDSSPR {
                 if ($script:IncludeACSCe8) {
                     Paragraph "ACSC Essential Eight Maturity Level Assessment -- SSPR:"
                     BlankLine
-                    $E8SSPRChecks = @(
-                        [pscustomobject]@{ 'ML'='ML2'; 'Control'='SSPR enabled for users';                  'Status'=if($SSPREnabled -gt 0){'[OK]'}else{'[WARN]'}; 'Detail'="$SSPREnabled user(s) have SSPR enabled. SSPR allows users to reset passwords without helpdesk, and is required for Identity Protection user risk remediation." }
-                        [pscustomobject]@{ 'ML'='ML2'; 'Control'='SSPR registration rate >= 80%';           'Status'=if($SSPRPct -ge 80){'[OK]'}elseif($SSPRPct -ge 50){'[WARN]'}else{'[FAIL]'}; 'Detail'="$SSPRRegistered of $TotalUsers users ($SSPRPct%) have registered for SSPR. Target: 80%+ registration." }
-                        [pscustomobject]@{ 'ML'='ML2'; 'Control'='SSPR uses strong authentication methods'; 'Status'='[INFO]'; 'Detail'='Verify SSPR does not allow weak methods (security questions, SMS only). Authenticator app or email+phone combination is recommended.' }
-                        [pscustomobject]@{ 'ML'='ML3'; 'Control'='SSPR registration enforced via CA';       'Status'='[INFO]'; 'Detail'='Verify a Conditional Access policy enforces SSPR registration at sign-in for all users (combined security info registration).' }
-                    )
-                    $E8SSPRChecks = $E8SSPRChecks | Where-Object { $_ -is [pscustomobject] }
+                    #region ACSC E8 Assessment (definitions from Src/Compliance/ACSC.E8.json)
+                    $_ComplianceVars = @{
+                        'SSPREnabled' = $SSPREnabled
+                        'SSPRPct' = $SSPRPct
+                        'SSPRRegistered' = $SSPRRegistered
+                        'TotalUsers' = $TotalUsers
+                    }
+                    $E8SSPRChecks = Build-AbrComplianceChecks `
+                        -Definitions (Get-AbrE8Checks -Section 'SSPR') `
+                        -Framework E8 `
+                        -CallerVariables $_ComplianceVars
                     New-AbrE8AssessmentTable -Checks $E8SSPRChecks -Name 'SSPR' -TenantId $TenantId
-                    $null = ($script:ExcelSheets['E8 SSPR'] = $E8SSPRChecks)
+                    # Consolidated into ACSC E8 Assessment sheet
+                    if ($E8SSPRChecks) { $null = $script:E8AllChecks.AddRange([object[]](@($E8SSPRChecks | Select-Object @{N='Section';E={'SSPR'}}, ML, Control, Status, Detail ))) }
+                    #endregion
                 }
                 if ($script:IncludeCISBaseline) {
                     BlankLine
                     Paragraph "CIS Microsoft 365 Foundations Benchmark Assessment -- SSPR:"
                     BlankLine
-                    $CISSSPRChecks = @(
-                        [pscustomobject]@{ 'CISControl'='1.3.1'; 'Level'='L1'; 'Status'=if($SSPREnabled -gt 0){'[OK]'}else{'[WARN]'}; 'Detail'="Ensure Self-Service Password Reset is enabled. $SSPREnabled user(s) have SSPR enabled." }
-                        [pscustomobject]@{ 'CISControl'='1.3.2'; 'Level'='L1'; 'Status'=if($SSPRPct -ge 80){'[OK]'}elseif($SSPRPct -ge 50){'[WARN]'}else{'[FAIL]'}; 'Detail'="Ensure users are registered for SSPR. $SSPRRegistered of $TotalUsers ($SSPRPct%) registered." }
-                        [pscustomobject]@{ 'CISControl'='1.3.3'; 'Level'='L2'; 'Status'='[INFO]'; 'Detail'='Ensure SSPR does not allow SMS as the only authentication method. Use Authenticator app or email+phone combination.' }
-                    )
+                    #region CIS Assessment (definitions from Src/Compliance/CIS.M365.json)
+                    $CISSSPRChecks = Build-AbrComplianceChecks `
+                        -Definitions (Get-AbrCISChecks -Section 'SSPR') `
+                        -Framework CIS `
+                        -CallerVariables $_ComplianceVars
                     New-AbrCISAssessmentTable -Checks $CISSSPRChecks -Name 'SSPR' -TenantId $TenantId
-                    $null = ($script:ExcelSheets['CIS SSPR'] = $CISSSPRChecks)
+                    # Consolidated into CIS Assessment sheet
+                    if ($CISSSPRChecks) { $null = $script:CISAllChecks.AddRange([object[]](@($CISSSPRChecks | Select-Object @{N='Section';E={'SSPR'}}, CISControl, Level, Status, Detail ))) }
+                    #endregion
                 }
                 #endregion
 

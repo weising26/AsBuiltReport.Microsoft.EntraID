@@ -25,12 +25,12 @@ function Get-AbrEntraIDRoles {
                 # displayName/UPN unlike Get-MgDirectoryObject AdditionalProperties)
                 $script:PrincipalCache = @{}
                 foreach ($Assignment in $RoleAssignments) {
-                    $pid = $Assignment.PrincipalId
-                    if ($script:PrincipalCache.ContainsKey($pid)) { continue }
+                    $PrincipalId = $Assignment.PrincipalId
+                    if ($script:PrincipalCache.ContainsKey($PrincipalId)) { continue }
                     $resolved = $null
                     # Try User
                     try {
-                        $U = Get-MgUser -UserId $pid -Property 'id,displayName,userPrincipalName,accountEnabled,assignedLicenses,mail' -ErrorAction SilentlyContinue
+                        $U = Get-MgUser -UserId $PrincipalId -Property 'id,displayName,userPrincipalName,accountEnabled,assignedLicenses,mail' -ErrorAction SilentlyContinue
                         if ($U) {
                             $resolved = [pscustomobject]@{
                                 Kind       = 'User'
@@ -46,7 +46,7 @@ function Get-AbrEntraIDRoles {
                     if (-not $resolved) {
                         # Try Service Principal
                         try {
-                            $SP = Get-MgServicePrincipal -ServicePrincipalId $pid -Property 'id,displayName,appId' -ErrorAction SilentlyContinue
+                            $SP = Get-MgServicePrincipal -ServicePrincipalId $PrincipalId -Property 'id,displayName,appId' -ErrorAction SilentlyContinue
                             if ($SP) {
                                 $resolved = [pscustomobject]@{
                                     Kind       = 'Service Principal'
@@ -63,7 +63,7 @@ function Get-AbrEntraIDRoles {
                     if (-not $resolved) {
                         # Try Group
                         try {
-                            $G = Get-MgGroup -GroupId $pid -Property 'id,displayName,mail' -ErrorAction SilentlyContinue
+                            $G = Get-MgGroup -GroupId $PrincipalId -Property 'id,displayName,mail' -ErrorAction SilentlyContinue
                             if ($G) {
                                 $resolved = [pscustomobject]@{
                                     Kind       = 'Group'
@@ -80,7 +80,7 @@ function Get-AbrEntraIDRoles {
                     if (-not $resolved) {
                         $resolved = [pscustomobject]@{
                             Kind       = 'Unknown/Foreign'
-                            DisplayName= "Unknown ($pid)"
+                            DisplayName= "Unknown ($PrincipalId)"
                             UPN        = '--'
                             Enabled    = $null
                             Licensed   = $false
@@ -88,7 +88,7 @@ function Get-AbrEntraIDRoles {
                             Mail       = '--'
                         }
                     }
-                    $script:PrincipalCache[$pid] = $resolved
+                    $script:PrincipalCache[$PrincipalId] = $resolved
                 }
 
                 if ($RoleAssignments) {
@@ -205,32 +205,73 @@ function Get-AbrEntraIDRoles {
                                 $GAMailbox  = @($GAObj | Where-Object { $_.'Mailbox (E8: None)'  -like '*FAIL*' }).Count
                                 $GANonUser  = @($GlobalAdmins | Where-Object { ($script:PrincipalCache[$_.PrincipalId]).Kind -ne 'User' }).Count
 
-                                $E8Checks = @(
-                                    [pscustomobject]@{ 'ML' = 'ML1'; 'Control' = 'GA count <= 5';                       'Status' = if ($GlobalAdmins.Count -le 5) {'[OK]'} else {'[FAIL]'}; 'Detail' = "$($GlobalAdmins.Count) GA(s) assigned. $(if($GlobalAdmins.Count -gt 5){'Reduce to 5 or fewer.'} else {'Compliant.'})"}
-                                    [pscustomobject]@{ 'ML' = 'ML1'; 'Control' = 'GA accounts are cloud-only';          'Status' = '[INFO]'; 'Detail' = 'Verify GA accounts have OnPremisesSyncEnabled = false (cloud-only, not AD-synced)'}
-                                    [pscustomobject]@{ 'ML' = 'ML2'; 'Control' = 'GA accounts have no licence';         'Status' = if ($GALicensed -eq 0) {'[OK]'} else {'[FAIL]'}; 'Detail' = if ($GALicensed -eq 0) {'No GA accounts have licences.'} else {"$GALicensed GA account(s) have licences -- remove all licences from dedicated admin accounts."}}
-                                    [pscustomobject]@{ 'ML' = 'ML2'; 'Control' = 'GA accounts have no mailbox';         'Status' = if ($GAMailbox -eq 0)  {'[OK]'} else {'[FAIL]'}; 'Detail' = if ($GAMailbox -eq 0)  {'No GA accounts have mailboxes.'} else {"$GAMailbox GA account(s) have mailboxes -- dedicated admin accounts must not receive email."}}
-                                    [pscustomobject]@{ 'ML' = 'ML2'; 'Control' = 'GA assignments are user objects only';'Status' = if ($GANonUser -eq 0) {'[OK]'} else {'[WARN]'}; 'Detail' = if ($GANonUser -eq 0) {'All GAs are user accounts.'} else {"$GANonUser non-user principal(s) hold GA role."}}
-                                    [pscustomobject]@{ 'ML' = 'ML3'; 'Control' = 'GA use phishing-resistant MFA';       'Status' = '[INFO]'; 'Detail' = 'Verify via Conditional Access policy targeting admin roles enforcing FIDO2, CBA, or Windows Hello for Business'}
-                                    [pscustomobject]@{ 'ML' = 'ML3'; 'Control' = 'GA are separate accounts';            'Status' = '[INFO]'; 'Detail' = 'Verify GA UPNs are dedicated admin accounts (e.g. admin@domain, adm-user@domain) not shared with daily-use accounts'}
-                                    [pscustomobject]@{ 'ML' = 'ML3'; 'Control' = 'GA access is PIM-gated (JIT)';        'Status' = '[INFO]'; 'Detail' = 'Best practice: GA role should require PIM activation (just-in-time) rather than permanent assignment'}
-                                )
+                                # Cloud-only check: admins synced from on-prem
+                                $AllPrivRoles = @($RoleAssignments | Where-Object { $_.RoleDefinition.DisplayName -in @(
+                                    'Global Administrator','Privileged Role Administrator','Security Administrator',
+                                    'Exchange Administrator','SharePoint Administrator','User Administrator',
+                                    'Conditional Access Administrator','Authentication Policy Administrator'
+                                )})
+                                $SyncedAdminCount = 0
+                                foreach ($RA in $AllPrivRoles) {
+                                    $P2 = $script:PrincipalCache[$RA.PrincipalId]
+                                    if ($P2 -and $P2.PSObject.Properties['OnPremSynced'] -and $P2.OnPremSynced) { $SyncedAdminCount++ }
+                                }
+
+                                # Break-glass count: GAs excluded from ALL enabled CA policies
+                                $BreakGlassCount = 0
+                                try {
+                                    $AllCAPolicies2 = Get-MgIdentityConditionalAccessPolicy -All -ErrorAction SilentlyContinue
+                                    $EnabledCA = @($AllCAPolicies2 | Where-Object { $_.State -eq 'enabled' })
+                                    $TotalEnabled2 = $EnabledCA.Count
+                                    if ($TotalEnabled2 -gt 0) {
+                                        $ExclMap = @{}
+                                        foreach ($CAP in $EnabledCA) {
+                                            foreach ($Uid in $CAP.Conditions.Users.ExcludeUsers) {
+                                                if (-not $ExclMap.ContainsKey($Uid)) { $ExclMap[$Uid] = 0 }
+                                                $ExclMap[$Uid]++
+                                            }
+                                        }
+                                        $BreakGlassCount = @($ExclMap.GetEnumerator() | Where-Object { $_.Value -eq $TotalEnabled2 }).Count
+                                    }
+                                } catch {}
+
+
+                                #region ACSC E8 Assessment (definitions from Src/Compliance/ACSC.E8.json)
+                                $_ComplianceVars = @{
+                                    'GlobalAdmins' = $GlobalAdmins
+                                    'SyncedAdminCount' = $SyncedAdminCount
+                                    'BreakGlassCount' = $BreakGlassCount
+                                    'GlobalAdminCount' = $GlobalAdminCount
+                                    'GALicensed' = $GALicensed
+                                    'GAMailbox' = $GAMailbox
+                                    'GANonUser' = $GANonUser
+                                    'GALicensedDetail' = $GALicensedDetail
+                                    'GAMailboxDetail' = $GAMailboxDetail
+                                    'GANonUserDetail' = $GANonUserDetail
+                                    'GACountRemediation' = $GACountRemediation
+                                }
+                                $E8Checks = Build-AbrComplianceChecks `
+                                    -Definitions (Get-AbrE8Checks -Section 'Roles') `
+                                    -Framework E8 `
+                                    -CallerVariables $_ComplianceVars
                                 New-AbrE8AssessmentTable -Checks $E8Checks -Name 'GA Assessment' -TenantId $TenantId
-                                $null = ($script:ExcelSheets['E8 GA Assessment'] = $E8Checks)
+                                # Consolidated into ACSC E8 Assessment sheet
+                    if ($E8Checks) { $null = $script:E8AllChecks.AddRange([object[]](@($E8Checks | Select-Object @{N='Section';E={'Roles & Privileged Access'}}, ML, Control, Status, Detail ))) }
+                                #endregion
 
                                 if ($script:IncludeCISBaseline) {
                                     BlankLine
                                     Paragraph "CIS Microsoft 365 Foundations Benchmark Assessment -- Global Administrator Accounts:"
                                     BlankLine
-                                    $CISGAChecks = @(
-                                        [pscustomobject]@{ 'CISControl' = '1.1.3'; 'Level' = 'L1'; 'Status' = if ($GlobalAdmins.Count -ge 2 -and $GlobalAdmins.Count -le 5) {'[OK]'} elseif ($GlobalAdmins.Count -gt 5) {'[FAIL]'} else {'[WARN]'}; 'Detail' = "Ensure between 2 and 5 Global Administrators are designated. Currently $($GlobalAdmins.Count) assigned." }
-                                        [pscustomobject]@{ 'CISControl' = '1.1.4'; 'Level' = 'L1'; 'Status' = if ($GALicensed -eq 0) {'[OK]'} else {'[FAIL]'}; 'Detail' = "Ensure GA accounts have no product licences. $GALicensed GA account(s) currently have licences." }
-                                        [pscustomobject]@{ 'CISControl' = '1.1.5'; 'Level' = 'L1'; 'Status' = if ($GAMailbox -eq 0) {'[OK]'} else {'[FAIL]'}; 'Detail' = "Ensure GA accounts have no mailboxes. $GAMailbox GA account(s) currently have a mailbox." }
-                                        [pscustomobject]@{ 'CISControl' = '1.1.6'; 'Level' = 'L2'; 'Status' = '[INFO]'; 'Detail' = "Ensure GA accounts are cloud-only (OnPremisesSyncEnabled = false). Verify manually." }
-                                        [pscustomobject]@{ 'CISControl' = '1.1.7'; 'Level' = 'L2'; 'Status' = if ($GANonUser -eq 0) {'[OK]'} else {'[FAIL]'}; 'Detail' = "Ensure only user objects hold the GA role. $GANonUser non-user principal(s) currently hold GA." }
-                                    )
+                                    #region CIS Assessment (definitions from Src/Compliance/CIS.M365.json)
+                                    $CISGAChecks = Build-AbrComplianceChecks `
+                                        -Definitions (Get-AbrCISChecks -Section 'Roles') `
+                                        -Framework CIS `
+                                        -CallerVariables $_ComplianceVars
                                     New-AbrCISAssessmentTable -Checks $CISGAChecks -Name 'Global Administrators' -TenantId $TenantId
-                                    $null = ($script:ExcelSheets['CIS GA Assessment'] = $CISGAChecks)
+                                    # Consolidated into CIS Assessment sheet
+                    if ($CISGAChecks) { $null = $script:CISAllChecks.AddRange([object[]](@($CISGAChecks | Select-Object @{N='Section';E={'Roles & Privileged Access'}}, CISControl, Level, Status, Detail ))) }
+                                    #endregion
                                 }
                             }
                         }
@@ -245,11 +286,11 @@ function Get-AbrEntraIDRoles {
 
                         if ($PIMEligible) {
                             foreach ($Elig in $PIMEligible) {
-                                $pid = $Elig.PrincipalId
-                                if (-not $script:PrincipalCache.ContainsKey($pid)) {
+                                $PrincipalId = $Elig.PrincipalId
+                                if (-not $script:PrincipalCache.ContainsKey($PrincipalId)) {
                                     try {
-                                        $U = Get-MgUser -UserId $pid -Property 'id,displayName,userPrincipalName' -ErrorAction SilentlyContinue
-                                        if ($U) { $script:PrincipalCache[$pid] = [pscustomobject]@{ Kind='User'; DisplayName=$U.DisplayName; UPN=$U.UserPrincipalName } }
+                                        $U = Get-MgUser -UserId $PrincipalId -Property 'id,displayName,userPrincipalName' -ErrorAction SilentlyContinue
+                                        if ($U) { $script:PrincipalCache[$PrincipalId] = [pscustomobject]@{ Kind='User'; DisplayName=$U.DisplayName; UPN=$U.UserPrincipalName } }
                                     } catch {}
                                 }
                             }

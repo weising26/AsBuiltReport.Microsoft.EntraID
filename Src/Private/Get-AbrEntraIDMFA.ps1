@@ -10,7 +10,7 @@ function Get-AbrEntraIDMFA {
           - MFA enforcement via Conditional Access vs per-user MFA
           - Per-user MFA state (Disabled / Enabled / Enforced) where applicable
     .NOTES
-        Version:        0.1.0
+        Version:        0.1.20
         Author:         Pai Wei Sing
     #>
     [CmdletBinding()]
@@ -85,6 +85,8 @@ function Get-AbrEntraIDMFA {
                     $RegSumTableParams = @{ Name = "MFA Registration Summary - $TenantId"; List = $true; ColumnWidths = 50, 50 }
                     if ($Report.ShowTableCaptions) { $RegSumTableParams['Caption'] = "- $($RegSumTableParams.Name)" }
                     $RegSumObj | Table @RegSumTableParams
+
+
                     #endregion
 
                     #region Per-User MFA Registration Detail Table (InfoLevel 2)
@@ -259,46 +261,62 @@ function Get-AbrEntraIDMFA {
                 }
                 $PhishPct = if ($TotalMfaUsers -gt 0) { [math]::Round(($UsersWithPhishResistant / $TotalMfaUsers) * 100, 0) } else { 0 }
 
-                $E8MfaChecks = @(
-                    [pscustomobject]@{
-                        'ML'     = 'ML1'
-                        'Control'= 'MFA enabled/registered by users'
-                        'Status' = if ($MfaPct -ge 80) { '[OK]' } elseif ($MfaPct -ge 50) { '[WARN]' } else { '[FAIL]' }
-                        'Detail' = "$MfaCapableCount of $TotalMfaUsers users ($MfaPct%) have MFA registered. $(if($NoMfaCount -gt 0){"$NoMfaCount user(s) have no MFA -- immediate remediation required."} else {'All users MFA-capable.'})"
+                #region MFA Coverage Donut Chart
+                if ($TotalMfaUsers -gt 0 -and (Get-Command New-AbrDonutChart -ErrorAction SilentlyContinue)) {
+                    try {
+                        $donutSegs = if ($UsersWithPhishResistant -gt 0) {
+                            @(
+                                @{ Label = 'Phishing-Resistant'; Value = $UsersWithPhishResistant;                          Color = '#1a6eb5' }
+                                @{ Label = 'MFA (Other)';        Value = [math]::Max(0,$MfaCapableCount-$UsersWithPhishResistant); Color = '#2d8f4e' }
+                                @{ Label = 'Not MFA Capable';    Value = $NoMfaCount;                                      Color = '#c0392b' }
+                            )
+                        } else {
+                            @(
+                                @{ Label = 'MFA Capable';     Value = $MfaCapableCount; Color = '#2d8f4e' }
+                                @{ Label = 'Not MFA Capable'; Value = $NoMfaCount;      Color = '#c0392b' }
+                            )
+                        }
+                        $mfaChartB64 = New-AbrDonutChart `
+                            -Segments   $donutSegs `
+                            -CentreText "$MfaPct%" `
+                            -SubText    'MFA Capable' `
+                            -Title      "MFA Coverage -- $TenantId"
+                        if ($mfaChartB64) {
+                            BlankLine
+                            Image -Text 'MFA Coverage' -Base64 $mfaChartB64 -Percent 65 -Align Center
+                            BlankLine
+                        }
+                    } catch {
+                        Write-AbrDebugLog "MFA donut chart failed: $($_.Exception.Message)" 'WARN' 'CHART'
                     }
-                    [pscustomobject]@{
-                        'ML'     = 'ML1'
-                        'Control'= 'MFA enforced via Conditional Access'
-                        'Status' = '[INFO]'
-                        'Detail' = 'Verify Conditional Access has an enforced policy requiring MFA for All Users and All Cloud Apps (not report-only)'
-                    }
-                    [pscustomobject]@{
-                        'ML'     = 'ML2'
-                        'Control'= 'MFA required for all applications'
-                        'Status' = '[INFO]'
-                        'Detail' = 'Verify CA MFA policy covers All Cloud Apps (not scoped to specific apps only)'
-                    }
-                    [pscustomobject]@{
-                        'ML'     = 'ML2'
-                        'Control'= 'Weak MFA methods (SMS/Voice) disabled'
-                        'Status' = '[INFO]'
-                        'Detail' = 'Verify SMS and Voice Call authentication methods are disabled in Authentication Methods Policy (see Authentication Methods section)'
-                    }
-                    [pscustomobject]@{
-                        'ML'     = 'ML3'
-                        'Control'= 'Phishing-resistant MFA registered by users'
-                        'Status' = if ($PhishPct -ge 80) { '[OK]' } elseif ($PhishPct -ge 20) { '[WARN]' } else { if ($TotalMfaUsers -gt 0) { '[FAIL]' } else { '[INFO]' } }
-                        'Detail' = "$UsersWithPhishResistant of $TotalMfaUsers users ($PhishPct%) have a phishing-resistant method (FIDO2, WHfB, or CBA). ML3 requires phishing-resistant MFA for all users."
-                    }
-                    [pscustomobject]@{
-                        'ML'     = 'ML3'
-                        'Control'= 'Phishing-resistant MFA enforced via CA'
-                        'Status' = '[INFO]'
-                        'Detail' = 'Verify a CA Authentication Strength policy enforcing phishing-resistant MFA is applied to all users (especially admins)'
-                    }
-                )
+                }
+                #endregion
+
+                #region ACSC E8 Assessment (definitions from Src/Compliance/ACSC.E8.json)
+                # Legacy per-user MFA count for CIS 5.1.2.1
+                $LegacyMfaEnabledCount = if ($script:LegacyMfaRows) {
+                    @($script:LegacyMfaRows | Where-Object { $_.'Per-User MFA State' -in @('Enabled','Enforced') }).Count
+                } else { 0 }
+                # Store for TenantSettings section
+                $script:LegacyMfaEnabledCount = $LegacyMfaEnabledCount
+
+                $_ComplianceVars = @{
+                    'MfaPct'                 = $MfaPct
+                    'MfaCapableCount'        = $MfaCapableCount
+                    'TotalMfaUsers'          = $TotalMfaUsers
+                    'NoMfaCount'             = $NoMfaCount
+                    'PhishPct'               = $PhishPct
+                    'UsersWithPhishResistant'= $UsersWithPhishResistant
+                    'LegacyMfaEnabledCount'  = $LegacyMfaEnabledCount
+                }
+                $E8MfaChecks = Build-AbrComplianceChecks `
+                    -Definitions (Get-AbrE8Checks -Section 'MFA') `
+                    -Framework E8 `
+                    -CallerVariables $_ComplianceVars
                 New-AbrE8AssessmentTable -Checks $E8MfaChecks -Name 'MFA Assessment' -TenantId $TenantId
-                $null = ($script:ExcelSheets['E8 MFA Assessment'] = $E8MfaChecks)
+                # Consolidated into ACSC E8 Assessment sheet
+                    if ($E8MfaChecks) { $null = $script:E8AllChecks.AddRange([object[]](@($E8MfaChecks | Select-Object @{N='Section';E={'MFA'}}, ML, Control, Status, Detail ))) }
+                #endregion
             } catch {
                 Write-AbrSectionError -Section 'E8 MFA Assessment' -Message "$($_.Exception.Message)"
             }
@@ -310,34 +328,15 @@ function Get-AbrEntraIDMFA {
                 Paragraph "CIS Microsoft 365 Foundations Benchmark Assessment -- Multi-Factor Authentication:"
                 BlankLine
                 try {
-                    $CISMfaChecks = @(
-                        [pscustomobject]@{
-                            'CISControl' = '1.1.1'
-                            'Level'      = 'L1'
-                            'Status'     = if ($MfaPct -ge 100) { '[OK]' } elseif ($MfaPct -ge 80) { '[WARN]' } else { '[FAIL]' }
-                            'Detail'     = "Ensure MFA is enabled for all users. Currently $MfaCapableCount of $TotalMfaUsers ($MfaPct%) have MFA registered."
-                        }
-                        [pscustomobject]@{
-                            'CISControl' = '1.1.2'
-                            'Level'      = 'L1'
-                            'Status'     = '[INFO]'
-                            'Detail'     = "Ensure MFA is enabled for all users with administrative roles. Verify via Conditional Access targeting admin directory roles."
-                        }
-                        [pscustomobject]@{
-                            'CISControl' = '1.1.3'
-                            'Level'      = 'L2'
-                            'Status'     = if ($PhishPct -ge 80) { '[OK]' } elseif ($PhishPct -ge 20) { '[WARN]' } else { '[FAIL]' }
-                            'Detail'     = "Ensure phishing-resistant MFA (FIDO2, CBA, WHfB) is used. Currently $UsersWithPhishResistant of $TotalMfaUsers users ($PhishPct%) have a phishing-resistant method registered."
-                        }
-                        [pscustomobject]@{
-                            'CISControl' = '1.2.1'
-                            'Level'      = 'L1'
-                            'Status'     = '[INFO]'
-                            'Detail'     = "Ensure that legacy MFA (per-user MFA) is not the primary enforcement mechanism. Migrate to Conditional Access-based MFA. See Legacy Per-User MFA State table."
-                        }
-                    )
+                    #region CIS Assessment (definitions from Src/Compliance/CIS.M365.json)
+                    $CISMfaChecks = Build-AbrComplianceChecks `
+                        -Definitions (Get-AbrCISChecks -Section 'MFA') `
+                        -Framework CIS `
+                        -CallerVariables $_ComplianceVars
                     New-AbrCISAssessmentTable -Checks $CISMfaChecks -Name 'MFA' -TenantId $TenantId
-                    $null = ($script:ExcelSheets['CIS MFA Assessment'] = $CISMfaChecks)
+                    # Consolidated into CIS Assessment sheet
+                    if ($CISMfaChecks) { $null = $script:CISAllChecks.AddRange([object[]](@($CISMfaChecks | Select-Object @{N='Section';E={'MFA'}}, CISControl, Level, Status, Detail ))) }
+                    #endregion
                 } catch {
                     Write-AbrSectionError -Section 'CIS MFA Assessment' -Message "$($_.Exception.Message)"
                 }
