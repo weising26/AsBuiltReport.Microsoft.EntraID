@@ -16,7 +16,7 @@
         "control": "MFA enabled/registered by users",
         "staticStatus": null,
         "statusExpression": "if ($MfaPct -ge 80) { '[OK]' } elseif ($MfaPct -ge 50) { '[WARN]' } else { '[FAIL]' }",
-        "detailTemplate": "{MfaCapableCount} of {TotalMfaUsers} users ({MfaPct}%) have MFA registered. {NoMfaUsers}",
+        "detailTemplate": "{MfaCapableCount} of {TotalMfaUsers} users ({MfaPct}%) have MFA registered. {NoMfaCount} user(s) lack MFA -- immediate remediation required.",
         "detailNoMfaUsers": "{NoMfaCount} user(s) have no MFA -- immediate remediation required.",
         "detailAllMfa": "All users MFA-capable.",
         "remediation": "Enable MFA for all user accounts via Conditional Access or per-user MFA settings.",
@@ -37,7 +37,8 @@
           "mfa",
           "conditional-access",
           "ml1"
-        ]
+        ],
+        "detailTemplate": "Verify a Conditional Access policy with State = Enabled requires MFA (Grant: Require MFA) for All Users and All Cloud Apps. Report-only policies provide no enforcement."
       },
       {
         "id": "E8-MFA-3",
@@ -50,7 +51,8 @@
           "mfa",
           "conditional-access",
           "ml2"
-        ]
+        ],
+        "detailTemplate": "Verify the CA MFA policy targets All Cloud Apps (not scoped to specific apps). Scoping to specific apps leaves other services unprotected."
       },
       {
         "id": "E8-MFA-4",
@@ -63,7 +65,8 @@
           "mfa",
           "auth-methods",
           "ml2"
-        ]
+        ],
+        "detailTemplate": "Verify SMS and Voice Call authentication methods are disabled in Authentication Methods Policy. These methods are vulnerable to SIM-swap and SS7 interception attacks."
       },
       {
         "id": "E8-MFA-5",
@@ -92,7 +95,8 @@
           "phishing-resistant",
           "conditional-access",
           "ml3"
-        ]
+        ],
+        "detailTemplate": "Verify a CA Authentication Strength policy enforcing phishing-resistant MFA (FIDO2, CBA, or Windows Hello for Business) is applied to all users or at minimum all admin roles."
       },
       {
         "id": "E8-MFA-7",
@@ -198,7 +202,8 @@
           "conditional-access",
           "phishing-resistant",
           "ml3"
-        ]
+        ],
+        "detailTemplate": "Verify a CA policy targeting admin roles uses Authentication Strength = Phishing-resistant MFA. This ensures admins cannot authenticate with SMS or Authenticator push alone."
       },
       {
         "id": "E8-AM-7",
@@ -402,8 +407,8 @@
         "ML": "ML1",
         "control": "GA count <= 5",
         "staticStatus": null,
-        "statusExpression": "if ($GlobalAdmins.Count -le 5) { '[OK]' } else { '[FAIL]' }",
-        "detailTemplate": "{GlobalAdminCount} GA(s) assigned. {GACountRemediation}",
+        "statusExpression": "if ($GlobalAdminCount -le 5 -and $GlobalAdminCount -ge 2) { '[OK]' } elseif ($GlobalAdminCount -le 8) { '[WARN]' } else { '[FAIL]' }",
+        "detailTemplate": "Global Administrator role currently has {GlobalAdminCount} permanent assignment(s). Recommended: 2-5 cloud-only, dedicated admin accounts.",
         "remediation": "Reduce Global Administrators to 5 or fewer. Use least-privilege roles (e.g. User Admin, Exchange Admin) for day-to-day tasks.",
         "tags": [
           "roles",
@@ -423,7 +428,8 @@
           "global-admin",
           "hybrid",
           "ml1"
-        ]
+        ],
+        "detailTemplate": "Verify Global Administrator accounts have OnPremisesSyncEnabled = false (cloud-only). Synced admin accounts mean an on-premises compromise can directly escalate to cloud admin."
       },
       {
         "id": "E8-ROL-3",
@@ -483,7 +489,8 @@
           "mfa",
           "phishing-resistant",
           "ml3"
-        ]
+        ],
+        "detailTemplate": "Verify a CA policy targeting Global Administrator and other privileged roles enforces FIDO2, CBA, or Windows Hello for Business via Authentication Strength."
       },
       {
         "id": "E8-ROL-7",
@@ -497,7 +504,8 @@
           "global-admin",
           "separation",
           "ml3"
-        ]
+        ],
+        "detailTemplate": "Verify GA UPNs follow a dedicated admin naming convention (e.g. adm-user@domain or admin.user@domain) and are not used for daily work. No licences should be assigned."
       },
       {
         "id": "E8-ROL-8",
@@ -511,7 +519,8 @@
           "pim",
           "jit",
           "ml3"
-        ]
+        ],
+        "detailTemplate": "Best practice: GA role should be configured as PIM-eligible (just-in-time) rather than permanently active. Permanent GA assignments increase the risk window for compromise."
       },
       {
         "id": "E8-ROL-9",
@@ -632,7 +641,8 @@
           "admin",
           "separation",
           "ml3"
-        ]
+        ],
+        "detailTemplate": "Verify Global Administrator and other privileged role holders use dedicated admin accounts separate from their daily-use accounts. Admin UPNs should be distinct (e.g. adm-username@domain)."
       },
       {
         "id": "E8-USR-7",
@@ -882,7 +892,8 @@
           "logging",
           "service-principal",
           "ml2"
-        ]
+        ],
+        "detailTemplate": "Verify Diagnostic Settings export non-interactive sign-in logs and service principal logs to Log Analytics or SIEM. These logs are critical for detecting automated attack activity."
       },
       {
         "id": "E8-LOG-4",
@@ -895,7 +906,8 @@
           "diagnostics",
           "retention",
           "ml3"
-        ]
+        ],
+        "detailTemplate": "Verify log retention meets 12+ months. Azure Log Analytics default retention is 90 days. Configure long-term retention or export to a storage account or SIEM for compliance."
       }
     ]
   },
@@ -942,7 +954,8 @@
           "sspr",
           "auth-methods",
           "ml2"
-        ]
+        ],
+        "detailTemplate": "Verify SSPR is not configured with security questions or SMS-only. Recommended: Microsoft Authenticator or email + mobile phone combination for stronger SSPR authentication."
       },
       {
         "id": "E8-SSPR-4",
@@ -955,7 +968,8 @@
           "sspr",
           "conditional-access",
           "ml3"
-        ]
+        ],
+        "detailTemplate": "Verify a CA Combined Security Registration policy is enabled (Users > Register security information) to drive SSPR registration at first sign-in for all users."
       }
     ]
   },
@@ -1006,7 +1020,8 @@
           "risk",
           "high-risk",
           "ml3"
-        ]
+        ],
+        "detailTemplate": "Verify Identity Protection sign-in risk CA policy covers both medium and high risk levels with Block or Require MFA. High-risk sign-ins should always be blocked."
       },
       {
         "id": "E8-IP-4",
@@ -1021,7 +1036,8 @@
           "risk",
           "high-risk",
           "ml3"
-        ]
+        ],
+        "detailTemplate": "Verify Identity Protection user risk CA policy requires password change for high-risk users. High-risk users indicate possible credential compromise."
       },
       {
         "id": "E8-IP-5",
@@ -1069,7 +1085,8 @@
           "access-reviews",
           "roles",
           "ml2"
-        ]
+        ],
+        "detailTemplate": "Verify at least one access review is configured targeting privileged directory role members (Global Admin, Privileged Role Admin, Security Admin). Minimum: annual frequency."
       },
       {
         "id": "E8-GOV-3",
@@ -1098,7 +1115,8 @@
           "access-reviews",
           "guests",
           "ml3"
-        ]
+        ],
+        "detailTemplate": "Verify access reviews exist for guest users to confirm active business justification. Guests accumulate over time and should be reviewed at least annually."
       },
       {
         "id": "E8-GOV-5",
@@ -1175,7 +1193,8 @@
           "tenant-settings",
           "lockout",
           "ml2"
-        ]
+        ],
+        "detailTemplate": "[OK] Microsoft Entra Smart Lockout is always active for cloud-only accounts and blocks brute-force attacks. No configuration is required to activate it."
       },
       {
         "id": "E8-TEN-4",
@@ -1188,7 +1207,8 @@
           "tenant-settings",
           "password",
           "ml3"
-        ]
+        ],
+        "detailTemplate": "Verify a custom banned password list is configured in Entra ID > Authentication Methods > Password Protection to block organisation-specific weak passwords (e.g. company name variants)."
       },
       {
         "id": "E8-TEN-5",

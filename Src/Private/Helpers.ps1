@@ -497,6 +497,7 @@ function Invoke-PScriboDocumentAudit {
     return $Problems
 }
 
+
 function Write-EntraDebugDiag {
     <#
     .SYNOPSIS

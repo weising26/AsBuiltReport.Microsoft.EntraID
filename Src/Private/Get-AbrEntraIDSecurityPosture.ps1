@@ -70,39 +70,31 @@ function Get-AbrEntraIDSecurityPosture {
             Paragraph "The following section provides an advisory assessment of the Entra ID security posture for tenant $TenantId, covering passwordless readiness, phishing-resistant MFA, legacy authentication exposure, and Conditional Access coverage gaps."
             BlankLine
 
-            #region Security Posture Radar Charts
-            $null = (& {
-                try {
-                    if (Get-Command New-AbrSecurityPostureRadar -ErrorAction SilentlyContinue) {
-                        if ($script:IncludeACSCe8 -and $script:E8AllChecks -and $script:E8AllChecks.Count -gt 0) {
-                            $e8RadarB64 = New-AbrSecurityPostureRadar `
-                                -Checks    $script:E8AllChecks `
-                                -Framework 'E8' `
-                                -Title     "ACSC E8 Security Posture -- $TenantId"
-                            if ($e8RadarB64) {
-                                Paragraph 'ACSC Essential Eight -- Security Posture Overview'
-                                BlankLine
-                                Image -Text 'ACSC E8 Security Posture Radar' -Base64 $e8RadarB64 -Percent 75 -Align Center
-                                BlankLine
-                            }
-                        }
-                        if ($script:IncludeCISBaseline -and $script:CISAllChecks -and $script:CISAllChecks.Count -gt 0) {
-                            $cisRadarB64 = New-AbrSecurityPostureRadar `
-                                -Checks    $script:CISAllChecks `
-                                -Framework 'CIS' `
-                                -Title     "CIS M365 Security Posture -- $TenantId"
-                            if ($cisRadarB64) {
-                                Paragraph 'CIS Microsoft 365 Foundations -- Security Posture Overview'
-                                BlankLine
-                                Image -Text 'CIS M365 Security Posture Radar' -Base64 $cisRadarB64 -Percent 75 -Align Center
-                                BlankLine
-                            }
-                        }
+            #region Security Posture Radar Charts -- generated outside PScribo scope
+            try {
+                if (Get-Command New-AbrSecurityPostureRadar -ErrorAction SilentlyContinue) {
+                    if ($script:IncludeACSCe8 -and $script:E8AllChecks -and $script:E8AllChecks.Count -gt 0) {
+                        $script:Charts['E8Radar'] = New-AbrSecurityPostureRadar -Checks $script:E8AllChecks -Framework 'E8' -Title "ACSC E8 Security Posture -- $TenantId"
                     }
-                } catch {
-                    Write-AbrDebugLog "Security posture radar chart failed: $($_.Exception.Message)" 'WARN' 'CHART'
+                    if ($script:IncludeCISBaseline -and $script:CISAllChecks -and $script:CISAllChecks.Count -gt 0) {
+                        $script:Charts['CISRadar'] = New-AbrSecurityPostureRadar -Checks $script:CISAllChecks -Framework 'CIS' -Title "CIS M365 Security Posture -- $TenantId"
+                    }
                 }
-            })
+            } catch { Write-AbrDebugLog "Radar chart failed: $($_.Exception.Message)" 'WARN' 'CHART' }
+            if ($script:Charts['E8Radar']) {
+                Paragraph 'ACSC Essential Eight -- Security Posture Overview'
+                BlankLine
+                Image -Text 'ACSC E8 Security Posture Radar' -Base64 $script:Charts['E8Radar'] -Percent 75 -Align Center
+                Paragraph 'Figure: ACSC Essential Eight compliance score by section (% of checks passing)'
+                BlankLine
+            }
+            if ($script:Charts['CISRadar']) {
+                Paragraph 'CIS Microsoft 365 Foundations -- Security Posture Overview'
+                BlankLine
+                Image -Text 'CIS M365 Security Posture Radar' -Base64 $script:Charts['CISRadar'] -Percent 75 -Align Center
+                Paragraph 'Figure: CIS M365 Foundations compliance score by section (% of checks passing)'
+                BlankLine
+            }
             #endregion
 
             #------------------------------------------------------------------#

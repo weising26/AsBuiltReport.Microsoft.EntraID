@@ -157,9 +157,37 @@ function Get-AbrEntraIDRoles {
                     $RoleObj | Table @RoleTableParams
                     $null = ($script:ExcelSheets['Role Assignments'] = $RoleObj)
 
+                    #region Privileged Role Distribution Bar Chart
+                    if (Get-Command New-AbrHorizontalBarChart -ErrorAction SilentlyContinue) {
+                        try {
+                            $RoleGroups = $RoleAssignments | Group-Object { $_.RoleDefinition.DisplayName } |
+                                Sort-Object Count -Descending | Select-Object -First 12
+                            if ($RoleGroups) {
+                                $roleBarItems = $RoleGroups | ForEach-Object {
+                                    $isPriv = $PrivilegedRoles -contains $_.Name
+                                    @{ Label = $_.Name; Value = $_.Count
+                                       Color = if ($_.Name -eq 'Global Administrator') { '#c0392b' }
+                                               elseif ($isPriv) { '#e87722' } else { '#1a6eb5' } }
+                                }
+                                $roleBarB64 = New-AbrHorizontalBarChart `
+                                    -Items  $roleBarItems `
+                                    -Title  "Directory Role Assignments -- $TenantId"
+                                if ($roleBarB64) {
+                                    BlankLine
+                                    $null = (Image -Text 'Role Distribution' -Base64 $roleBarB64 -Percent 80 -Align Center)
+                                    BlankLine
+                                }
+                            }
+                        } catch {
+                            Write-AbrDebugLog "Role bar chart failed: $($_.Exception.Message)" 'WARN' 'CHART'
+                        }
+                    }
+                    #endregion
+
                     # --- Global Admins + ACSC E8 ---
                     if ($InfoLevel.Roles -ge 1) {
                         $GlobalAdmins = @($RoleAssignments | Where-Object { $_.RoleDefinition.DisplayName -eq 'Global Administrator' })
+                        $GlobalAdminCount = $GlobalAdmins.Count
                         if ($GlobalAdmins.Count -gt 0) {
                             Section -Style Heading3 'Global Administrators' {
                                 Paragraph "The following $($GlobalAdmins.Count) principal(s) hold the Global Administrator role in tenant $TenantId."
@@ -239,9 +267,9 @@ function Get-AbrEntraIDRoles {
                                 #region ACSC E8 Assessment (definitions from Src/Compliance/ACSC.E8.json)
                                 $_ComplianceVars = @{
                                     'GlobalAdmins' = $GlobalAdmins
+                                    'GlobalAdminCount' = $GlobalAdminCount
                                     'SyncedAdminCount' = $SyncedAdminCount
                                     'BreakGlassCount' = $BreakGlassCount
-                                    'GlobalAdminCount' = $GlobalAdminCount
                                     'GALicensed' = $GALicensed
                                     'GAMailbox' = $GAMailbox
                                     'GANonUser' = $GANonUser

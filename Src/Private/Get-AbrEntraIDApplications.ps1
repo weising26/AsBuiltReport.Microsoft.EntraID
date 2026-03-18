@@ -115,6 +115,66 @@ function Get-AbrEntraIDApplications {
 
                     $null = ($script:ExcelSheets['App Registrations'] = $AppObj)
 
+                    #region App Credential Expiry Warnings
+                    try {
+                        $Now        = Get-Date
+                        $Warn30     = [System.Collections.ArrayList]::new()
+                        $Warn90     = [System.Collections.ArrayList]::new()
+
+                        foreach ($App in $AllApps) {
+                            # Check password credentials (client secrets)
+                            foreach ($Cred in $App.PasswordCredentials) {
+                                if (-not $Cred.EndDateTime) { continue }
+                                $DaysLeft = ($Cred.EndDateTime - $Now).Days
+                                $entry = [pscustomobject][ordered]@{
+                                    'Application'   = $App.DisplayName
+                                    'Type'          = 'Client Secret'
+                                    'Display Name'  = if ($Cred.DisplayName) { $Cred.DisplayName } else { '(unnamed)' }
+                                    'Expires'       = $Cred.EndDateTime.ToString('yyyy-MM-dd')
+                                    'Days Left'     = $DaysLeft
+                                    'Status'        = if ($DaysLeft -lt 0) { '[EXPIRED]' } elseif ($DaysLeft -le 30) { '[CRITICAL]' } else { '[WARNING]' }
+                                }
+                                if ($DaysLeft -le 30)  { $null = $Warn30.Add($entry) }
+                                elseif ($DaysLeft -le 90) { $null = $Warn90.Add($entry) }
+                            }
+                            # Check key credentials (certificates)
+                            foreach ($Cert in $App.KeyCredentials) {
+                                if (-not $Cert.EndDateTime) { continue }
+                                $DaysLeft = ($Cert.EndDateTime - $Now).Days
+                                $entry = [pscustomobject][ordered]@{
+                                    'Application'   = $App.DisplayName
+                                    'Type'          = 'Certificate'
+                                    'Display Name'  = if ($Cert.DisplayName) { $Cert.DisplayName } else { '(unnamed)' }
+                                    'Expires'       = $Cert.EndDateTime.ToString('yyyy-MM-dd')
+                                    'Days Left'     = $DaysLeft
+                                    'Status'        = if ($DaysLeft -lt 0) { '[EXPIRED]' } elseif ($DaysLeft -le 30) { '[CRITICAL]' } else { '[WARNING]' }
+                                }
+                                if ($DaysLeft -le 30)  { $null = $Warn30.Add($entry) }
+                                elseif ($DaysLeft -le 90) { $null = $Warn90.Add($entry) }
+                            }
+                        }
+
+                        $AllExpiring = @($Warn30) + @($Warn90) | Sort-Object 'Days Left'
+                        if ($AllExpiring.Count -gt 0) {
+                            Section -Style Heading3 'App Credential Expiry Warnings' {
+                                Paragraph "The following application credentials (client secrets or certificates) are expiring within 90 days or have already expired in tenant $TenantId. Expired credentials cause authentication failures."
+                                BlankLine
+                                $null = (& { if ($HealthCheck.EntraID.Applications) {
+                                    $null = ($AllExpiring | Where-Object { $_.Status -eq '[EXPIRED]'  } | Set-Style -Style Critical | Out-Null)
+                                    $null = ($AllExpiring | Where-Object { $_.Status -eq '[CRITICAL]' } | Set-Style -Style Critical | Out-Null)
+                                    $null = ($AllExpiring | Where-Object { $_.Status -eq '[WARNING]'  } | Set-Style -Style Warning  | Out-Null)
+                                }})
+                                $ExpiryTableParams = @{ Name = "App Credential Expiry - $TenantId"; List = $false; ColumnWidths = 22, 12, 20, 14, 10, 12 }
+                                if ($Report.ShowTableCaptions) { $ExpiryTableParams['Caption'] = "- $($ExpiryTableParams.Name)" }
+                                $AllExpiring | Table @ExpiryTableParams
+                                $null = ($script:ExcelSheets['App Credential Expiry'] = $AllExpiring)
+                            }
+                        }
+                    } catch {
+                        Write-AbrDebugLog "App credential expiry check failed: $($_.Exception.Message)" 'WARN' 'APPLICATIONS'
+                    }
+                    #endregion
+
                     #region ACSC E8 App Registrations Assessment
                     BlankLine
                     Paragraph "ACSC Essential Eight Maturity Level Assessment -- Application Registrations:"

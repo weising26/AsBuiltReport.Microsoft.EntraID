@@ -6,20 +6,26 @@ An [AsBuiltReport](https://github.com/AsBuiltReport/AsBuiltReport.Core) module t
 
 ---
 
-## What is Covered
+## What is Covered (InfoLevel Mapping)
 
-| Section | InfoLevel 1 | InfoLevel 2 |
-|---|---|---|
-| **Tenant Overview** | Name, ID, domains, licenses, security defaults | Full SKU breakdown |
-| **Users** | Summary stats, full user inventory | Guest user detail, stale accounts |
-| **MFA** | Registration summary, per-user MFA status | Users WITHOUT MFA, legacy per-user MFA state |
-| **Authentication Methods** | Policy enablement overview | Authenticator, FIDO2, TAP detail; per-user registered methods |
-| **Conditional Access** | Policy table (state, users, apps, grants) | Per-policy detail, Named Locations |
-| **Directory Roles** | All role assignments, privilege flags | Global Admin list, PIM eligible assignments |
-| **Groups** | Group inventory, summary stats | Dynamic group rules |
-| **App Registrations** | App table with expiring secrets/certs | Redirect URIs, multi-tenant flags |
-| **Enterprise Applications** | Service Principal inventory | N/A |
-| **Devices** | Summary, full device inventory | Compliance and staleness highlights |
+The report uses `InfoLevel` to control the depth of information collected per section:
+
+- **0** = Excluded  
+- **1** = Summary  
+- **2** = Detailed  
+
+| Section | InfoLevel 0 | InfoLevel 1 (Summary) | InfoLevel 2 (Detailed) |
+|---|---|---|---|
+| **Tenant Overview** | Excluded | Tenant details, licences | — |
+| **Users** | Excluded | Statistics summary | Per-user table, guest details |
+| **Groups** | Excluded | Group summary | Dynamic group rules |
+| **MFA** | Excluded | Registration summary | Per-user MFA, no-MFA users, legacy MFA state |
+| **Authentication Methods** | Excluded | Policy overview | Authenticator, FIDO2, TAP, per-user methods |
+| **Conditional Access** | Excluded | Policy summary | Per-policy detail sections |
+| **Directory Roles** | Excluded | Assignments summary, GA detail | PIM eligible assignments |
+| **App Registrations** | Excluded | App registrations table | — |
+| **Enterprise Applications** | Excluded | Service principals table | OAuth2 grants, app role assignments |
+| **Devices** | Excluded | Device summary | Full device inventory |
 
 ### Excel Export
 
@@ -89,25 +95,22 @@ Install-Module AsBuiltReport.Core -Force
 Install-Module Microsoft.Graph     -Force
 Install-Module ImportExcel         -Force
 ```
-
 ---
+
+### Temporary Module Path (Optional)
+
+If running the module from a local or development folder, copy your path and add it to the PowerShell module path:
+
+```powershell
+$customPath = "C:\Reports\AsBuilt"
+
+if ($env:PSModulePath -notlike "*$customPath*") {
+    $env:PSModulePath += ";$customPath"
+}
+```
 
 ## Usage
 
-## Report Sections
-
-| Section            | Level 0 | Level 1                                  | Level 2                                                         |
-|--------------------|--------|--------------------------------------------|------------------------------------------------------------------|
-| TenantOverview     | Excluded | Tenant details + licences (same)          | —                                                                |
-| Users              | Excluded | Statistics summary only                   | + Per-user table + Guest detail                                  |
-| Groups             | Excluded | Group summary                             | + Dynamic group rules                                            |
-| MFA                | Excluded | Registration summary                      | + Per-user table + No-MFA list + Legacy state                    |
-| AuthMethods        | Excluded | Policy overview table                     | + Authenticator / FIDO2 / TAP config + per-user methods          |
-| ConditionalAccess  | Excluded | CA summary + policy table                 | + Per-policy detail sections                                     |
-| Roles              | Excluded | Summary + all assignments + GA detail     | + PIM eligible assignments                                       |
-| Applications       | Excluded | App Registrations table (same)            | —                                                                |
-| ServicePrincipals  | Excluded | Enterprise Apps table                     | + OAuth2 Grants + App Role Assignments                           |
-| Devices            | Excluded | Device summary statistics                 | + Per-device inventory table                                     |
 
 ### Basic Report (HTML)
 

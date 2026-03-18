@@ -86,7 +86,14 @@ function Get-AbrEntraIDMFA {
                     if ($Report.ShowTableCaptions) { $RegSumTableParams['Caption'] = "- $($RegSumTableParams.Name)" }
                     $RegSumObj | Table @RegSumTableParams
 
-
+                    # Render chart here -- after summary, before per-user detail
+                    # (chart is generated later after all vars are computed, stored in $script:Charts['MFA'])
+                    if ($script:Charts['MFA']) {
+                        BlankLine
+                        Image -Text 'MFA Coverage' -Base64 $script:Charts['MFA'] -Percent 65 -Align Center
+                        Paragraph "Figure: MFA Coverage -- $MfaCapableCount of $TotalMfaUsers users ($MfaPct%) are MFA capable"
+                        BlankLine
+                    }
                     #endregion
 
                     #region Per-User MFA Registration Detail Table (InfoLevel 2)
@@ -261,36 +268,27 @@ function Get-AbrEntraIDMFA {
                 }
                 $PhishPct = if ($TotalMfaUsers -gt 0) { [math]::Round(($UsersWithPhishResistant / $TotalMfaUsers) * 100, 0) } else { 0 }
 
-                #region MFA Coverage Donut Chart
-                if ($TotalMfaUsers -gt 0 -and (Get-Command New-AbrDonutChart -ErrorAction SilentlyContinue)) {
-                    try {
-                        $donutSegs = if ($UsersWithPhishResistant -gt 0) {
+                #region MFA Coverage Donut Chart -- generated outside PScribo scope
+                try {
+                    if ($TotalMfaUsers -gt 0 -and (Get-Command New-AbrDonutChart -ErrorAction SilentlyContinue)) {
+                        $mfaSegs = if ($UsersWithPhishResistant -gt 0) {
                             @(
-                                @{ Label = 'Phishing-Resistant'; Value = $UsersWithPhishResistant;                          Color = '#1a6eb5' }
-                                @{ Label = 'MFA (Other)';        Value = [math]::Max(0,$MfaCapableCount-$UsersWithPhishResistant); Color = '#2d8f4e' }
-                                @{ Label = 'Not MFA Capable';    Value = $NoMfaCount;                                      Color = '#c0392b' }
+                                @{ Label = 'Phishing-Resistant'; Value = [int]$UsersWithPhishResistant; Color = '#1a6eb5' }
+                                @{ Label = 'MFA (Other)'; Value = [int][math]::Max(0,$MfaCapableCount-$UsersWithPhishResistant); Color = '#2d8f4e' }
+                                @{ Label = 'Not MFA Capable'; Value = [int]$NoMfaCount; Color = '#c0392b' }
                             )
                         } else {
                             @(
-                                @{ Label = 'MFA Capable';     Value = $MfaCapableCount; Color = '#2d8f4e' }
-                                @{ Label = 'Not MFA Capable'; Value = $NoMfaCount;      Color = '#c0392b' }
+                                @{ Label = 'MFA Capable'; Value = [int]$MfaCapableCount; Color = '#2d8f4e' }
+                                @{ Label = 'Not MFA Capable'; Value = [int]$NoMfaCount; Color = '#c0392b' }
                             )
                         }
-                        $mfaChartB64 = New-AbrDonutChart `
-                            -Segments   $donutSegs `
-                            -CentreText "$MfaPct%" `
-                            -SubText    'MFA Capable' `
-                            -Title      "MFA Coverage -- $TenantId"
-                        if ($mfaChartB64) {
-                            BlankLine
-                            Image -Text 'MFA Coverage' -Base64 $mfaChartB64 -Percent 65 -Align Center
-                            BlankLine
-                        }
-                    } catch {
-                        Write-AbrDebugLog "MFA donut chart failed: $($_.Exception.Message)" 'WARN' 'CHART'
+                        $script:Charts['MFA'] = New-AbrDonutChart -Segments $mfaSegs -CentreText "$MfaPct%" -SubText 'MFA Capable' -Title "MFA Coverage -- $TenantId"
                     }
+                } catch {
+                    Write-AbrDebugLog "MFA chart generation failed: $($_.Exception.Message)" 'WARN' 'CHART'
                 }
-                #endregion
+                #endregion  # chart rendered after summary table above
 
                 #region ACSC E8 Assessment (definitions from Src/Compliance/ACSC.E8.json)
                 # Legacy per-user MFA count for CIS 5.1.2.1

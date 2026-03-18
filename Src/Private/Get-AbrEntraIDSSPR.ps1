@@ -20,12 +20,12 @@ function Get-AbrEntraIDSSPR {
                     -Uri 'https://graph.microsoft.com/v1.0/policies/authenticationMethodsPolicy' `
                     -ErrorAction SilentlyContinue
 
-                # Get SSPR registration from credential registration details
+                # Get SSPR registration from userRegistrationDetails (replaces deprecated credentialUserRegistrationDetails)
                 # Requires Reports.Read.All -- falls back gracefully if not available
                 $AllSSPRReg = @()
                 try {
                     $SSPRRegDetails = Invoke-MgGraphRequest -Method GET `
-                        -Uri "https://graph.microsoft.com/v1.0/reports/credentialUserRegistrationDetails?`$top=999" `
+                        -Uri "https://graph.microsoft.com/v1.0/reports/authenticationMethods/userRegistrationDetails?`$top=999" `
                         -ErrorAction Stop
                     $AllSSPRReg = if ($SSPRRegDetails -and $SSPRRegDetails.value) { $SSPRRegDetails.value } else { @() }
                     while ($SSPRRegDetails.'@odata.nextLink') {
@@ -39,9 +39,11 @@ function Get-AbrEntraIDSSPR {
                 }
 
                 $TotalUsers      = @($AllSSPRReg).Count
-                $SSPREnabled     = @($AllSSPRReg | Where-Object { $_.isSsprEnabled }).Count
+                # New endpoint uses isSsprRegistered/isSsprCapable/isSsprEnabled
+                # Fallback: check both old and new field names
+                $SSPREnabled     = @($AllSSPRReg | Where-Object { $_.isSsprEnabled   -or $_.isSsprRegistered }).Count
                 $SSPRRegistered  = @($AllSSPRReg | Where-Object { $_.isSsprRegistered }).Count
-                $SSPRCapable     = @($AllSSPRReg | Where-Object { $_.isSsprCapable }).Count
+                $SSPRCapable     = @($AllSSPRReg | Where-Object { $_.isSsprCapable   -or $_.isSsprRegistered }).Count
                 $SSPRPct         = if ($TotalUsers -gt 0) { [math]::Round(($SSPRRegistered / $TotalUsers) * 100, 0) } else { 0 }
 
                 $SSPRSumObj = [System.Collections.ArrayList]::new()

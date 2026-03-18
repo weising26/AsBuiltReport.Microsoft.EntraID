@@ -8,11 +8,7 @@ function Get-AbrEntraIDTenantSettings {
     }
 
     process {
-        Section -Style Heading2 'Tenant Security Settings' {
-            Paragraph "The following section documents tenant-level security settings for $TenantId, including user permissions, external collaboration settings, password protection, and app consent policies."
-            BlankLine
-
-            try {
+        try {
                 Write-Host "    - Retrieving authorization policy and tenant settings..."
 
                 # Authorization Policy (controls who can do what in the tenant)
@@ -136,7 +132,7 @@ function Get-AbrEntraIDTenantSettings {
                 # ── End new detections ───────────────────────────────────────────────
 
                 #region User Permission Settings
-                Section -Style Heading3 'User Permission Settings' {
+                Section -Style Heading2 'User Permission Settings' {
                     Paragraph "The following settings control what standard users can do in tenant $TenantId. Overly permissive settings allow users to register apps, invite guests, and create groups without admin oversight."
                     BlankLine
 
@@ -172,7 +168,7 @@ function Get-AbrEntraIDTenantSettings {
 
                 #region External Collaboration / B2B Settings
                 Write-Host "    - Retrieving external collaboration settings..."
-                Section -Style Heading3 'External Collaboration (B2B) Settings' {
+                Section -Style Heading2 'External Collaboration (B2B) Settings' {
                     Paragraph "The following documents the external identity and guest collaboration settings for tenant $TenantId."
                     BlankLine
 
@@ -219,8 +215,19 @@ function Get-AbrEntraIDTenantSettings {
                         $b2bFallback = [ordered] @{
                             'Allow External Users to Leave Tenant' = 'N/A -- externalIdentitiesPolicy endpoint not available'
                             'Allow Deleted Users to Be Re-invited' = 'N/A'
-                            'Guest Invite Restriction'             = if ($AuthzPolicy.allowInvitesFrom) { $AuthzPolicy.allowInvitesFrom } else { 'N/A' }
-                            'Guest User Access Level'              = if ($AuthzPolicy.guestUserRoleId)  { $AuthzPolicy.guestUserRoleId  } else { 'N/A' }
+                            'Guest Invite Restriction'             = switch ($AuthzPolicy.allowInvitesFrom) {
+                                'adminsAndGuestInviters'           { 'Admins + Guest Inviters only [OK]' }
+                                'adminsGuestInvitersAndAllMembers' { 'All members can invite [WARN]' }
+                                'everyone'                         { 'Everyone including guests [FAIL]' }
+                                'none'                             { 'Nobody [OK]' }
+                                default { if ($AuthzPolicy.allowInvitesFrom) { $AuthzPolicy.allowInvitesFrom } else { 'N/A' } }
+                            }
+                            'Guest User Access Level'              = switch ($AuthzPolicy.guestUserRoleId) {
+                                '2af84b1e-32c8-42b7-82bc-daa82404023b' { 'Most restricted [OK]' }
+                                '10dae51f-b6af-4016-8d66-8c2a99b929b3' { 'Limited access (default) [WARN]' }
+                                'a0b1b346-4d3e-4e8b-98f8-753987be4970' { 'Same access as members [FAIL]' }
+                                default { if ($AuthzPolicy.guestUserRoleId) { $AuthzPolicy.guestUserRoleId } else { 'N/A' } }
+                            }
                         }
                         $null = $B2BObj.Add([pscustomobject]$b2bFallback)
                         $B2BTableParams = @{ Name = "External Collaboration Settings - $TenantId"; List = $true; ColumnWidths = 42, 58 }
@@ -232,7 +239,7 @@ function Get-AbrEntraIDTenantSettings {
 
                 #region Password Protection
                 Write-Host "    - Retrieving password protection settings..."
-                Section -Style Heading3 'Password Protection' {
+                Section -Style Heading2 'Password Protection' {
                     Paragraph "The following documents the Smart Lockout and custom banned password configuration for tenant $TenantId."
                     BlankLine
 
@@ -334,10 +341,9 @@ function Get-AbrEntraIDTenantSettings {
                 }
                 #endregion
 
-            } catch {
+        } catch {
                 Write-AbrSectionError -Section 'Tenant Settings' -Message "$($_.Exception.Message)"
-            }
-        } # end Section Tenant Settings
+        }
     }
 
     end { Show-AbrDebugExecutionTime -End -TitleMessage 'Tenant Settings' }

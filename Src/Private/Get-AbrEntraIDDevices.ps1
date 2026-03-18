@@ -66,6 +66,27 @@ function Get-AbrEntraIDDevices {
                     $DevSumTableParams = @{ Name = "Device Summary - $TenantId"; List = $true; ColumnWidths = 55, 45 }
                     if ($Report.ShowTableCaptions) { $DevSumTableParams['Caption'] = "- $($DevSumTableParams.Name)" }
                     $DevSumObj | Table @DevSumTableParams
+
+                    #region Device Compliance Donut Chart -- generated outside PScribo scope
+                    try {
+                        if (Get-Command New-AbrDonutChart -ErrorAction SilentlyContinue) {
+                            [int]$TotalDev = @($Devices).Count
+                            [int]$NonCompliant = $TotalDev - $Compliant
+                            [int]$devPct = $(if ($TotalDev -gt 0) { [math]::Round(($Compliant / $TotalDev) * 100, 0) } else { 0 })
+                            $devSegs = @(
+                                @{ Label = 'Compliant';     Value = [int]$Compliant;    Color = '#2d8f4e' }
+                                @{ Label = 'Non-Compliant'; Value = [int]$NonCompliant; Color = '#c0392b' }
+                            )
+                            $script:Charts['Devices'] = New-AbrDonutChart -Segments $devSegs -CentreText "$devPct%" -SubText 'Compliant' -Title "Device Compliance -- $TenantId"
+                        }
+                    } catch { Write-AbrDebugLog "Device chart failed: $($_.Exception.Message)" 'WARN' 'CHART' }
+                    if ($script:Charts['Devices']) {
+                        BlankLine
+                        Image -Text 'Device Compliance' -Base64 $script:Charts['Devices'] -Percent 65 -Align Center
+                        Paragraph "Figure: Device Compliance -- $Compliant of $($Devices.Count) devices compliant ($devPct%)"
+                        BlankLine
+                    }
+                    #endregion
                     #endregion
 
                     #region Device Inventory Table (InfoLevel 2: per-device detail)

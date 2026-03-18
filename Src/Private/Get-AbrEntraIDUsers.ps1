@@ -28,6 +28,11 @@ function Get-AbrEntraIDUsers {
         Section -Style Heading2 'Users' {
             Paragraph "The following section documents the user accounts configured in tenant $TenantId."
             BlankLine
+            if ($script:Charts['Users']) {
+                Image -Text 'User Type Breakdown' -Base64 $script:Charts['Users'] -Percent 65 -Align Center
+                Paragraph "Figure: User Breakdown -- $($script:ChartData['MemberUsers']) members, $($script:ChartData['GuestUsers']) guests, $($script:ChartData['DisabledUsers']) disabled"
+                BlankLine
+            }
 
             try {
                 Write-Host "    - Retrieving all users (this may take a moment)..."
@@ -42,6 +47,16 @@ function Get-AbrEntraIDUsers {
                     $MemberUsers   = @($AllUsers | Where-Object { $_.UserType -eq 'Member' }).Count
                     $GuestUsers    = @($AllUsers | Where-Object { $_.UserType -eq 'Guest' }).Count
                     $DisabledUsers = @($AllUsers | Where-Object { -not $_.AccountEnabled }).Count
+                    # Store for chart caption at section top
+                    $script:ChartData['MemberUsers']   = $MemberUsers
+                    $script:ChartData['GuestUsers']    = $GuestUsers
+                    $script:ChartData['DisabledUsers'] = $DisabledUsers
+                    # Generate chart (outside PScribo pipeline)
+                    try {
+                        if (Get-Command New-AbrUserBreakdownDonut -ErrorAction SilentlyContinue) {
+                            $script:Charts['Users'] = New-AbrUserBreakdownDonut -Members ([int]$MemberUsers) -Guests ([int]$GuestUsers) -Disabled ([int]$DisabledUsers) -TenantId $TenantId
+                        }
+                    } catch { Write-AbrDebugLog "User chart failed: $($_.Exception.Message)" 'WARN' 'CHART' }
                     $SyncedUsers   = @($AllUsers | Where-Object { $_.OnPremisesSyncEnabled -eq $true }).Count
                     $LicensedUsers = @($AllUsers | Where-Object { $_.AssignedLicenses.Count -gt 0 }).Count
 
@@ -64,6 +79,8 @@ function Get-AbrEntraIDUsers {
                     $SumTableParams = @{ Name = "User Summary - $TenantId"; List = $true; ColumnWidths = 50, 50 }
                     if ($Report.ShowTableCaptions) { $SumTableParams['Caption'] = "- $($SumTableParams.Name)" }
                     $SummaryObj | Table @SumTableParams
+
+                    #endregion  # chart rendered at section top
                     #endregion
 
                     #region User Account Table (InfoLevel 2: per-user detail)

@@ -28,6 +28,11 @@ function Get-AbrEntraIDConditionalAccess {
         Section -Style Heading2 'Conditional Access' {
             Paragraph "The following section documents the Conditional Access policies configured in tenant $TenantId."
             BlankLine
+            if ($script:Charts['CA']) {
+                Image -Text 'CA Policy State' -Base64 $script:Charts['CA'] -Percent 65 -Align Center
+                Paragraph "Figure: Conditional Access Policy State -- $($script:ChartData['EnabledPolicies']) enabled, $($script:ChartData['ReportOnlyPolicies']) report-only, $($script:ChartData['DisabledPolicies']) disabled"
+                BlankLine
+            }
 
             try {
                 Write-Host "    - Retrieving Conditional Access policies..."
@@ -39,6 +44,16 @@ function Get-AbrEntraIDConditionalAccess {
                     $EnabledPolicies   = @($CAPolicies | Where-Object { $_.State -eq 'enabled' }).Count
                     $ReportOnlyPolicies= @($CAPolicies | Where-Object { $_.State -eq 'enabledForReportingButNotEnforced' }).Count
                     $DisabledPolicies  = @($CAPolicies | Where-Object { $_.State -eq 'disabled' }).Count
+                    # Store for chart caption at section top
+                    $script:ChartData['EnabledPolicies']    = $EnabledPolicies
+                    $script:ChartData['ReportOnlyPolicies'] = $ReportOnlyPolicies
+                    $script:ChartData['DisabledPolicies']   = $DisabledPolicies
+                    # Generate chart (outside PScribo pipeline)
+                    try {
+                        if (Get-Command New-AbrCAStateDonut -ErrorAction SilentlyContinue) {
+                            $script:Charts['CA'] = New-AbrCAStateDonut -Enabled ([int]$EnabledPolicies) -ReportOnly ([int]$ReportOnlyPolicies) -Disabled ([int]$DisabledPolicies) -TenantId $TenantId
+                        }
+                    } catch { Write-AbrDebugLog "CA chart failed: $($_.Exception.Message)" 'WARN' 'CHART' }
 
                     $CASumObj = [System.Collections.ArrayList]::new()
                     $caSumInObj = [ordered] @{
@@ -59,6 +74,8 @@ function Get-AbrEntraIDConditionalAccess {
                     $CASumTableParams = @{ Name = "Conditional Access Policy Summary - $TenantId"; List = $true; ColumnWidths = 50, 50 }
                     if ($Report.ShowTableCaptions) { $CASumTableParams['Caption'] = "- $($CASumTableParams.Name)" }
                     $CASumObj | Table @CASumTableParams
+
+                    #endregion  # chart rendered at section top
                     #endregion
 
                     #region CA Policy Table
@@ -188,8 +205,8 @@ function Get-AbrEntraIDConditionalAccess {
                                         'Grant Controls'             = if ($Policy.GrantControls.BuiltInControls) { $Policy.GrantControls.BuiltInControls -join ', ' } else { '--' }
                                         'Custom Auth Factors'        = if ($Policy.GrantControls.CustomAuthenticationFactors) { $Policy.GrantControls.CustomAuthenticationFactors -join ', ' } else { '--' }
                                         'Terms of Use Required'      = if ($Policy.GrantControls.TermsOfUse) { $Policy.GrantControls.TermsOfUse -join ', ' } else { 'No' }
-                                        'Sign-In Frequency'          = if ($Policy.SessionControls.SignInFrequency) { "$($Policy.SessionControls.SignInFrequency.Value) $($Policy.SessionControls.SignInFrequency.Type)" } else { 'Not configured' }
-                                        'Persistent Browser Session' = if ($Policy.SessionControls.PersistentBrowser) { $Policy.SessionControls.PersistentBrowser.Mode } else { 'Not configured' }
+                                        'Sign-In Frequency'          = if ($Policy.SessionControls.SignInFrequency -and $Policy.SessionControls.SignInFrequency.Value) { "$($Policy.SessionControls.SignInFrequency.Value) $($Policy.SessionControls.SignInFrequency.Type)" } else { 'Not configured' }
+                                        'Persistent Browser Session' = if ($Policy.SessionControls.PersistentBrowser -and $Policy.SessionControls.PersistentBrowser.Mode) { $Policy.SessionControls.PersistentBrowser.Mode } else { 'Not configured' }
                                         'Created'                    = if ($Policy.CreatedDateTime)  { ($Policy.CreatedDateTime).ToString('yyyy-MM-dd HH:mm')  } else { '--' }
                                         'Last Modified'              = if ($Policy.ModifiedDateTime) { ($Policy.ModifiedDateTime).ToString('yyyy-MM-dd HH:mm') } else { '--' }
                                     }
@@ -234,14 +251,16 @@ function Get-AbrEntraIDConditionalAccess {
                                     default                                 { $OdataType   }
                                 }
 
-                                # Fix #11 -- expand IP ranges at InfoLevel 2
+                                # Expand IP ranges at InfoLevel 2, but cap at 10 to prevent table overflow
                                 $Detail = if ($OdataType -eq '#microsoft.graph.ipNamedLocation') {
                                     $Ranges = $Loc.AdditionalProperties.ipRanges
                                     if ($Ranges) {
+                                        [int]$RangeCount = @($Ranges).Count
                                         if ($InfoLevel.ConditionalAccess -ge 2) {
-                                            ($Ranges | ForEach-Object { if ($_.cidrAddress) { $_.cidrAddress } else { $_ } }) -join ', '
+                                            $top10 = ($Ranges | Select-Object -First 10 | ForEach-Object { if ($_.cidrAddress) { $_.cidrAddress } else { $_ } }) -join ', '
+                                            if ($RangeCount -gt 10) { "$top10 ... and $($RangeCount - 10) more (total: $RangeCount ranges)" } else { $top10 }
                                         } else {
-                                            "$(@($Ranges).Count) range(s)"
+                                            "$RangeCount range(s)"
                                         }
                                     } else { 'No ranges' }
                                 } elseif ($OdataType -eq '#microsoft.graph.countryNamedLocation') {

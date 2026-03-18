@@ -39,7 +39,8 @@
           "mfa",
           "admin",
           "l1"
-        ]
+        ],
+        "detailTemplate": "MFA enabled for all users with administrative roles. Verify a CA policy targets all privileged directory roles with MFA or authentication strength as the grant control."
       },
       {
         "id": "CIS-1.1.3",
@@ -70,7 +71,8 @@
           "mfa",
           "legacy",
           "l1"
-        ]
+        ],
+        "detailTemplate": "Ensure legacy MFA (per-user MFA) is not the primary enforcement mechanism. {LegacyMfaEnabledCount} user(s) still have per-user MFA enabled. Migrate to Conditional Access-based MFA."
       },
       {
         "id": "CIS-5.2.3.4",
@@ -517,7 +519,8 @@
           "global-admin",
           "hybrid",
           "l2"
-        ]
+        ],
+        "detailTemplate": "Verify GA accounts have OnPremisesSyncEnabled = false. Cloud-only admin accounts prevent on-premises AD compromise from escalating to cloud admin access."
       },
       {
         "id": "CIS-1.1.7-GA",
@@ -655,7 +658,8 @@
           "admin",
           "separation",
           "l1"
-        ]
+        ],
+        "detailTemplate": "Verify Global Administrator and other privileged role holders use dedicated admin accounts (e.g. adm-user@domain) separate from their daily-use accounts."
       }
     ]
   },
@@ -743,7 +747,8 @@
           "oauth",
           "consent",
           "l1"
-        ]
+        ],
+        "detailTemplate": "Ensure admin consent is required for OAuth app permissions. Review OAuth2 Grants section for AllPrincipals admin-consented grants with high-privilege scopes."
       }
     ]
   },
@@ -815,7 +820,8 @@
           "conditional-access",
           "compliance",
           "l2"
-        ]
+        ],
+        "detailTemplate": "Ensure a CA policy requires device compliance before granting access to cloud apps. Verify in the Conditional Access section that a compliant device grant control exists."
       }
     ]
   },
@@ -869,7 +875,8 @@
           "tenant-settings",
           "consent",
           "l1"
-        ]
+        ],
+        "detailTemplate": "Admin consent workflow: {AdminConsentWorkflowState}. Without this workflow, users blocked from consenting to apps have no way to request access from admins."
       },
       {
         "id": "CIS-5.2.2",
@@ -884,7 +891,8 @@
           "tenant-settings",
           "consent",
           "l2"
-        ]
+        ],
+        "detailTemplate": "User consent policy: {UserConsentPolicy}. Users should not be able to consent to apps accessing company data without admin approval."
       },
       {
         "id": "CIS-5.1.2.1",
@@ -1118,7 +1126,8 @@
           "diagnostics",
           "retention",
           "l2"
-        ]
+        ],
+        "detailTemplate": "Verify log retention meets minimum compliance requirements (typically 90 days to 1 year). Configure Log Analytics workspace retention or export to a storage account."
       }
     ]
   },
@@ -1172,7 +1181,8 @@
           "auth-methods",
           "sms",
           "l2"
-        ]
+        ],
+        "detailTemplate": "Verify SSPR does not allow SMS as the only authentication method. Recommended: Authenticator app or email + phone combination for stronger SSPR authentication."
       },
       {
         "id": "CIS-5.2.4.1",
