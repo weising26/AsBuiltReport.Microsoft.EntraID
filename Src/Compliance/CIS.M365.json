@@ -1,1398 +1,839 @@
 {
   "_meta": {
     "framework": "CIS Microsoft 365 Foundations Benchmark",
-    "version": "5.0.0",
+    "version": "6.0.1",
+    "source": "CIS Microsoft 365 Foundations Benchmark v6.0.1",
     "reference": "https://www.cisecurity.org/benchmark/microsoft_365",
-    "lastReviewed": "2025-01-01",
-    "notes": "CIS Microsoft 365 Foundations Benchmark v5.0.0. Entra ID controls are in section 5 (new numbering). L1 = basic, L2 = defence-in-depth. Status tokens: [OK] [WARN] [FAIL] [INFO]"
+    "lastReviewed": "2026-03-19",
+    "notes": "Updated to CIS M365 Foundations Benchmark v6.0.1. All IDs use v6.0.1 control numbers prefixed CIS-M365-. Each check carries a source field for benchmark traceability. Old v3.x/v5.x duplicate IDs removed. L1 = basic hygiene, L2 = defence-in-depth. Status tokens: [OK] [WARN] [FAIL] [INFO]. Checks with staticStatus=[INFO] require manual verification in the Entra admin portal."
   },
   "MFA": {
     "_section": "Identity and Access Management -- Multi-Factor Authentication",
-    "_cisChapter": "1.1",
+    "_cisChapter": "5.1.2, 5.2.3",
+    "_source": "CIS M365 v6.0.1",
     "checks": [
       {
-        "id": "CIS-1.1.1",
-        "CISControl": "1.1.1",
+        "id": "CIS-M365-5.1.2.1",
+        "CISControl": "5.1.2.1",
         "Level": "L1",
-        "title": "Ensure MFA is enabled for all users",
+        "source": "CIS Microsoft 365 Foundations Benchmark v6.0.1",
+        "title": "Per-user MFA disabled in favour of Conditional Access MFA",
         "staticStatus": null,
-        "statusExpression": "if ($MfaPct -ge 100) { '[OK]' } elseif ($MfaPct -ge 80) { '[WARN]' } else { '[FAIL]' }",
-        "detailTemplate": "Ensure MFA is enabled for all users. Currently {MfaCapableCount} of {TotalMfaUsers} ({MfaPct}%) have MFA registered.",
-        "auditProcedure": "Navigate to Entra ID > Users > Per-user MFA or use the MFA Registration Report in Entra ID > Monitoring > Authentication Methods Activity.",
-        "remediation": "Enable MFA for all user accounts. Preferred approach: Conditional Access policy targeting All Users requiring MFA for All cloud apps.",
-        "tags": [
-          "mfa",
-          "identity",
-          "l1"
-        ]
+        "statusExpression": "if ($LegacyMfaEnabledCount -eq 0) { '[OK]' } elseif ($LegacyMfaEnabledCount -le 5) { '[WARN]' } else { '[FAIL]' }",
+        "detailTemplate": "{LegacyMfaEnabledCount} user(s) still have per-user MFA enabled. Migrate all users to CA-based MFA.",
+        "remediation": "Disable per-user MFA for all accounts and enforce MFA through Conditional Access policies instead. Navigate to Entra ID > Users > Per-user MFA to review and disable legacy per-user MFA settings.",
+        "tags": ["mfa", "identity", "conditional-access", "l1"]
       },
       {
-        "id": "CIS-1.1.2",
-        "CISControl": "1.1.2",
-        "Level": "L1",
-        "title": "Ensure MFA is enabled for all users with administrative roles",
-        "staticStatus": "[INFO]",
-        "detail": "Ensure MFA is enabled for all users with administrative roles. Verify via Conditional Access policy targeting admin directory roles.",
-        "auditProcedure": "Review CA policies targeting directory roles. Verify each privileged role is covered by an enforced MFA or phishing-resistant MFA policy.",
-        "remediation": "Create a CA policy targeting all privileged roles (Global Admin, Privileged Role Admin, Exchange Admin, etc.) requiring MFA.",
-        "tags": [
-          "mfa",
-          "admin",
-          "l1"
-        ],
-        "detailTemplate": "MFA enabled for all users with administrative roles. Verify a CA policy targets all privileged directory roles with MFA or authentication strength as the grant control."
-      },
-      {
-        "id": "CIS-1.1.3",
-        "CISControl": "1.1.3",
-        "Level": "L2",
-        "title": "Ensure phishing-resistant MFA is used",
-        "staticStatus": null,
-        "statusExpression": "if ($PhishPct -ge 80) { '[OK]' } elseif ($PhishPct -ge 20) { '[WARN]' } else { '[FAIL]' }",
-        "detailTemplate": "Ensure phishing-resistant MFA (FIDO2, CBA, WHfB) is used. Currently {UsersWithPhishResistant} of {TotalMfaUsers} users ({PhishPct}%) have a phishing-resistant method registered.",
-        "auditProcedure": "Review Authentication Methods Activity report to identify users with FIDO2, WHfB, or CBA registrations.",
-        "remediation": "Deploy FIDO2 security keys or enable Windows Hello for Business. Configure a CA Authentication Strength policy enforcing phishing-resistant MFA.",
-        "tags": [
-          "mfa",
-          "phishing-resistant",
-          "l2"
-        ]
-      },
-      {
-        "id": "CIS-1.2.1",
-        "CISControl": "1.2.1",
-        "Level": "L1",
-        "title": "Ensure legacy per-user MFA is not the primary enforcement mechanism",
-        "staticStatus": "[INFO]",
-        "detail": "Ensure that legacy MFA (per-user MFA) is not the primary enforcement mechanism. Migrate to Conditional Access-based MFA. See Legacy Per-User MFA State table.",
-        "auditProcedure": "Check for users in Enabled or Enforced per-user MFA state. These indicate reliance on legacy per-user MFA rather than CA.",
-        "remediation": "Migrate from per-user MFA to Conditional Access MFA. Set per-user MFA state to Disabled once CA enforces MFA.",
-        "tags": [
-          "mfa",
-          "legacy",
-          "l1"
-        ],
-        "detailTemplate": "Ensure legacy MFA (per-user MFA) is not the primary enforcement mechanism. {LegacyMfaEnabledCount} user(s) still have per-user MFA enabled. Migrate to Conditional Access-based MFA."
-      },
-      {
-        "id": "CIS-5.2.3.4",
+        "id": "CIS-M365-5.2.3.4",
         "CISControl": "5.2.3.4",
         "Level": "L1",
-        "title": "Ensure all member users are MFA capable",
+        "source": "CIS Microsoft 365 Foundations Benchmark v6.0.1",
+        "title": "All member users are MFA capable",
         "staticStatus": null,
         "statusExpression": "if ($MfaPct -ge 100) { '[OK]' } elseif ($MfaPct -ge 80) { '[WARN]' } else { '[FAIL]' }",
         "detailTemplate": "{MfaCapableCount} of {TotalMfaUsers} member users ({MfaPct}%) are MFA capable. Target: 100%.",
-        "auditProcedure": "Use Authentication Methods Activity report to find users not yet registered for any MFA method.",
-        "remediation": "Drive MFA registration through CA combined security registration policy, user communications, and helpdesk campaigns.",
-        "tags": [
-          "mfa",
-          "mfa-capable",
-          "l1"
-        ]
-      },
-      {
-        "id": "CIS-5.1.2.1",
-        "CISControl": "5.1.2.1",
-        "Level": "L1",
-        "title": "Ensure per-user MFA is disabled (use Conditional Access instead)",
-        "staticStatus": null,
-        "statusExpression": "if ($LegacyMfaEnabledCount -eq 0) { '[OK]' } elseif ($LegacyMfaEnabledCount -le 5) { '[WARN]' } else { '[FAIL]' }",
-        "detailTemplate": "{LegacyMfaEnabledCount} user(s) still have per-user MFA enabled. Migrate to CA-based MFA.",
-        "auditProcedure": "Check per-user MFA state table for users in Enabled or Enforced state.",
-        "remediation": "Set per-user MFA state to Disabled once CA enforces MFA. Use CA policies as the single enforcement mechanism.",
-        "tags": [
-          "mfa",
-          "per-user-mfa",
-          "l1"
-        ]
+        "remediation": "Ensure all member users have at least one MFA method registered. Use the Authentication Methods Activity report in Entra ID > Monitoring to identify users without MFA registration and drive registration via user-facing campaigns or Conditional Access registration policies.",
+        "tags": ["mfa", "identity", "users", "l1"]
       }
     ]
   },
   "AuthMethods": {
     "_section": "Identity and Access Management -- Authentication Methods",
-    "_cisChapter": "1.1",
+    "_cisChapter": "5.2.3",
+    "_source": "CIS M365 v6.0.1",
     "checks": [
       {
-        "id": "CIS-1.1.4",
-        "CISControl": "1.1.4",
+        "id": "CIS-M365-5.2.3.1",
+        "CISControl": "5.2.3.1",
         "Level": "L1",
-        "title": "Ensure Microsoft Authenticator is enabled",
+        "source": "CIS Microsoft 365 Foundations Benchmark v6.0.1",
+        "title": "Microsoft Authenticator configured to protect against MFA fatigue (number match)",
         "staticStatus": null,
-        "statusExpression": "if ($AuthenticatorEnabled) { '[OK]' } else { '[WARN]' }",
-        "detailTemplate": "Microsoft Authenticator state: {AuthenticatorState}.",
-        "auditProcedure": "Navigate to Entra ID > Authentication Methods > Policies > Microsoft Authenticator. Check the Enabled toggle.",
-        "remediation": "Enable Microsoft Authenticator for all users in Authentication Methods Policy.",
-        "tags": [
-          "auth-methods",
-          "authenticator",
-          "l1"
-        ]
+        "statusExpression": "if ($NumberMatchEnabled) { '[OK]' } else { '[WARN]' }",
+        "detailTemplate": "Microsoft Authenticator number match: {NumberMatchState}. Number match prevents MFA fatigue attacks.",
+        "remediation": "Enable number matching for Microsoft Authenticator in Entra ID > Protection > Authentication Methods > Microsoft Authenticator > Configure. Set 'Require number matching' to Enabled.",
+        "tags": ["mfa", "authenticator", "number-match", "fatigue", "l1"]
       },
       {
-        "id": "CIS-1.1.5",
-        "CISControl": "1.1.5",
-        "Level": "L1",
-        "title": "Ensure weak authentication methods are disabled (SMS, Voice)",
-        "staticStatus": null,
-        "statusExpression": "if (-not $SmsEnabled -and -not $VoiceEnabled) { '[OK]' } elseif ($SmsEnabled -or $VoiceEnabled) { '[FAIL]' } else { '[WARN]' }",
-        "detailTemplate": "SMS: {SmsState}, Voice Call: {VoiceState}.",
-        "auditProcedure": "Navigate to Entra ID > Authentication Methods > Policies. Check SMS and Voice Call method states.",
-        "remediation": "Disable SMS and Voice Call authentication methods. These are susceptible to SIM-swap attacks and interception.",
-        "tags": [
-          "auth-methods",
-          "sms",
-          "voice",
-          "weak-methods",
-          "l1"
-        ]
-      },
-      {
-        "id": "CIS-1.1.6",
-        "CISControl": "1.1.6",
-        "Level": "L1",
-        "title": "Ensure Number Matching is enabled for Microsoft Authenticator",
-        "staticStatus": null,
-        "statusExpression": "if ($NumberMatchEnabled) { '[OK]' } else { '[FAIL]' }",
-        "detailTemplate": "Number Matching (MFA fatigue prevention): {NumberMatchState}.",
-        "auditProcedure": "Navigate to Authentication Methods > Microsoft Authenticator > Configure. Check Number Matching setting.",
-        "remediation": "Enable Number Matching in Microsoft Authenticator configuration. This prevents MFA push-bombing/fatigue attacks.",
-        "tags": [
-          "auth-methods",
-          "authenticator",
-          "number-match",
-          "l1"
-        ]
-      },
-      {
-        "id": "CIS-1.1.7",
-        "CISControl": "1.1.7",
-        "Level": "L2",
-        "title": "Ensure FIDO2 security keys are enabled",
-        "staticStatus": null,
-        "statusExpression": "if ($Fido2Enabled) { '[OK]' } else { '[WARN]' }",
-        "detailTemplate": "FIDO2 Security Key method: {Fido2State}.",
-        "auditProcedure": "Navigate to Authentication Methods > FIDO2 Security Key. Check enabled state and allowed AAGUIDs.",
-        "remediation": "Enable FIDO2 Security Key authentication method to support phishing-resistant MFA for L2 and ML3 requirements.",
-        "tags": [
-          "auth-methods",
-          "fido2",
-          "phishing-resistant",
-          "l2"
-        ]
-      },
-      {
-        "id": "CIS-5.2.3.6",
-        "CISControl": "5.2.3.6",
-        "Level": "L1",
-        "title": "Ensure system-preferred multifactor authentication is enabled",
-        "staticStatus": null,
-        "statusExpression": "if ($SystemPreferredMfaEnabled) { '[OK]' } else { '[WARN]' }",
-        "detailTemplate": "System-preferred MFA: {SystemPreferredMfaState}. When enabled, Entra ID automatically prompts users for their strongest registered method instead of letting them choose a weaker one.",
-        "auditProcedure": "Navigate to Entra ID > Authentication Methods > Settings. Check 'System-preferred multifactor authentication' toggle.",
-        "remediation": "Enable system-preferred MFA in Entra ID > Authentication Methods > Settings.",
-        "tags": [
-          "auth-methods",
-          "system-preferred",
-          "l1"
-        ]
-      },
-      {
-        "id": "CIS-5.2.3.5",
+        "id": "CIS-M365-5.2.3.5",
         "CISControl": "5.2.3.5",
         "Level": "L1",
-        "title": "Ensure weak authentication methods are disabled",
+        "source": "CIS Microsoft 365 Foundations Benchmark v6.0.1",
+        "title": "Weak authentication methods disabled (SMS, Voice call)",
         "staticStatus": null,
-        "statusExpression": "if (-not $SmsEnabled -and -not $VoiceEnabled -and -not $EmailOtpEnabled) { '[OK]' } elseif ($SmsEnabled -or $VoiceEnabled) { '[FAIL]' } else { '[WARN]' }",
-        "detailTemplate": "SMS: {SmsState}, Voice Call: {VoiceState}, Email OTP: {EmailOtpState}. All three should be disabled.",
-        "auditProcedure": "Navigate to Entra ID > Authentication Methods Policy. Check state of SMS, Voice Call, and Email OTP methods.",
-        "remediation": "Disable SMS, Voice Call, and Email OTP in Authentication Methods Policy. These are vulnerable to SIM-swap, SS7 interception, and email compromise attacks.",
-        "tags": [
-          "auth-methods",
-          "weak-methods",
-          "sms",
-          "l1"
-        ]
+        "statusExpression": "if (-not $SmsEnabled -and -not $VoiceEnabled) { '[OK]' } elseif ($SmsEnabled -or $VoiceEnabled) { '[WARN]' } else { '[FAIL]' }",
+        "detailTemplate": "SMS: {SmsState}. Voice: {VoiceState}. Weak methods increase phishing and SIM-swap risk.",
+        "remediation": "Disable SMS and Voice call authentication methods in Entra ID > Protection > Authentication Methods. Migrate users to the Microsoft Authenticator app or FIDO2 security keys before disabling legacy methods.",
+        "tags": ["mfa", "sms", "voice", "authentication-methods", "l1"]
+      },
+      {
+        "id": "CIS-M365-5.2.3.6",
+        "CISControl": "5.2.3.6",
+        "Level": "L1",
+        "source": "CIS Microsoft 365 Foundations Benchmark v6.0.1",
+        "title": "System-preferred MFA enabled",
+        "staticStatus": null,
+        "statusExpression": "if ($SystemPreferredMfaEnabled) { '[OK]' } else { '[WARN]' }",
+        "detailTemplate": "System-preferred MFA: {SystemPreferredMfaState}. Nudges users to strongest available method.",
+        "remediation": "Enable System-preferred MFA in Entra ID > Protection > Authentication Methods > Policies > System-preferred MFA. This ensures users are prompted with their strongest available authentication method.",
+        "tags": ["mfa", "authentication-methods", "system-preferred", "l1"]
+      },
+      {
+        "id": "CIS-M365-5.2.3.7",
+        "CISControl": "5.2.3.7",
+        "Level": "L2",
+        "source": "CIS Microsoft 365 Foundations Benchmark v6.0.1",
+        "title": "Email OTP authentication method disabled",
+        "staticStatus": null,
+        "statusExpression": "if (-not $EmailOtpEnabled) { '[OK]' } else { '[WARN]' }",
+        "detailTemplate": "Email OTP: {EmailOtpState}. Email OTP is weaker than app-based MFA and should be disabled.",
+        "remediation": "Disable Email OTP in Entra ID > Protection > Authentication Methods > Email OTP. Ensure users have stronger methods registered (Microsoft Authenticator, FIDO2) before disabling.",
+        "tags": ["mfa", "email-otp", "authentication-methods", "l2"]
       }
     ]
   },
   "ConditionalAccess": {
     "_section": "Identity and Access Management -- Conditional Access",
     "_cisChapter": "5.2.2",
+    "_source": "CIS M365 v6.0.1",
     "checks": [
       {
-        "id": "CIS-CA-1.1.1",
-        "CISControl": "1.1.1",
-        "Level": "L1",
-        "title": "Ensure MFA is required via Conditional Access for all users",
-        "staticStatus": null,
-        "statusExpression": "if ($MfaAllUsersPolicy) { '[OK]' } else { '[FAIL]' }",
-        "detailTemplate": "{MfaAllUsersPolicyDetail}",
-        "auditProcedure": "Review CA policies for one targeting All Users + All cloud apps + Require MFA in Enabled (not report-only) state.",
-        "remediation": "Create an enforced CA policy: Users = All Users, Apps = All cloud apps, Grant = Require MFA.",
-        "tags": [
-          "conditional-access",
-          "mfa",
-          "l1"
-        ]
-      },
-      {
-        "id": "CIS-CA-1.1.2",
-        "CISControl": "1.1.2",
-        "Level": "L1",
-        "title": "Ensure MFA is required for administrative roles via CA",
-        "staticStatus": null,
-        "statusExpression": "if ($MfaAdminPolicy) { '[OK]' } else { '[FAIL]' }",
-        "detailTemplate": "{MfaAdminPolicyDetail}",
-        "auditProcedure": "Review CA policies for one targeting privileged roles with MFA grant in Enabled state.",
-        "remediation": "Create a CA policy targeting all admin roles requiring MFA or Authentication Strength (phishing-resistant MFA preferred).",
-        "tags": [
-          "conditional-access",
-          "mfa",
-          "admin",
-          "l1"
-        ]
-      },
-      {
-        "id": "CIS-CA-1.3.1",
-        "CISControl": "1.3.1",
-        "Level": "L1",
-        "title": "Ensure legacy authentication is blocked via CA",
-        "staticStatus": null,
-        "statusExpression": "if ($LegacyBlockPolicy) { '[OK]' } else { '[FAIL]' }",
-        "detailTemplate": "{LegacyBlockDetail}",
-        "auditProcedure": "Review CA policies for one blocking legacy auth clients (Exchange ActiveSync + Other clients) in Enabled state.",
-        "remediation": "Create an enforced CA policy: Client apps = Exchange ActiveSync and Other clients, Grant = Block.",
-        "tags": [
-          "conditional-access",
-          "legacy-auth",
-          "l1"
-        ]
-      },
-      {
-        "id": "CIS-CA-2.1.1",
-        "CISControl": "2.1.1",
-        "Level": "L1",
-        "title": "Ensure device compliance is required via CA",
-        "staticStatus": null,
-        "statusExpression": "if ($DeviceCompliancePolicy) { '[OK]' } else { '[WARN]' }",
-        "detailTemplate": "{DeviceCompliancePolicyDetail}",
-        "auditProcedure": "Review CA policies for one requiring Compliant device or Hybrid Azure AD joined device as a grant control.",
-        "remediation": "Create a CA policy with Grant = Require device to be marked as compliant (requires Intune compliance policies).",
-        "tags": [
-          "conditional-access",
-          "devices",
-          "compliance",
-          "l1"
-        ]
-      },
-      {
-        "id": "CIS-CA-1.1.9",
-        "CISControl": "1.1.9",
-        "Level": "L2",
-        "title": "Ensure no CA policies are in report-only mode",
-        "staticStatus": null,
-        "statusExpression": "if ($ReportOnlyCount -eq 0) { '[OK]' } elseif ($ReportOnlyCount -le 2) { '[WARN]' } else { '[FAIL]' }",
-        "detailTemplate": "{ReportOnlyCount} CA policy/policies are in report-only mode and provide no active enforcement.",
-        "auditProcedure": "Review CA policies list for any in Report-only state.",
-        "remediation": "Move report-only policies to Enabled state after impact assessment. Report-only provides no protection.",
-        "tags": [
-          "conditional-access",
-          "l2"
-        ]
-      },
-      {
-        "id": "CIS-CA-1.1.10",
-        "CISControl": "1.1.10",
-        "Level": "L2",
-        "title": "Ensure phishing-resistant MFA is enforced via CA Authentication Strength",
-        "staticStatus": null,
-        "statusExpression": "if ($PhishResistantStrengthPolicy) { '[OK]' } else { '[WARN]' }",
-        "detailTemplate": "{PhishResistantStrengthDetail}",
-        "auditProcedure": "Review CA policies for one using Authentication Strength = Phishing-resistant MFA in Enabled state.",
-        "remediation": "Create a CA policy with Grant = Require authentication strength > Phishing-resistant MFA for admin roles or all users.",
-        "tags": [
-          "conditional-access",
-          "phishing-resistant",
-          "l2"
-        ]
-      },
-      {
-        "id": "CIS-5.2.2.4",
-        "CISControl": "5.2.2.4",
-        "Level": "L1",
-        "title": "Ensure Sign-in frequency is enabled and browser sessions are not persistent for admin users",
-        "staticStatus": null,
-        "statusExpression": "if ($AdminSessionPolicy) { '[OK]' } else { '[FAIL]' }",
-        "detailTemplate": "{AdminSessionPolicyDetail}",
-        "auditProcedure": "Review CA policies targeting admin roles for session controls: Sign-in frequency <= 4 hours AND Persistent browser session = Never persistent.",
-        "remediation": "Create a CA policy targeting all admin directory roles with: Session > Sign-in frequency = 4 hours, Session > Persistent browser session = Never persistent.",
-        "tags": [
-          "conditional-access",
-          "session",
-          "admin",
-          "l1"
-        ]
-      },
-      {
-        "id": "CIS-5.2.2.9",
-        "CISControl": "5.2.2.9",
-        "Level": "L1",
-        "title": "Ensure a managed device is required for authentication",
-        "staticStatus": null,
-        "statusExpression": "if ($DeviceCompliancePolicy) { '[OK]' } else { '[WARN]' }",
-        "detailTemplate": "{DeviceCompliancePolicyDetail}",
-        "auditProcedure": "Review CA policies for one requiring compliant device or Hybrid Azure AD joined device as a grant control.",
-        "remediation": "Create a CA policy with Grant = Require device to be marked as compliant (Intune) for All Users and All cloud apps.",
-        "tags": [
-          "conditional-access",
-          "devices",
-          "managed",
-          "l1"
-        ]
-      },
-      {
-        "id": "CIS-5.2.2.10",
-        "CISControl": "5.2.2.10",
-        "Level": "L1",
-        "title": "Ensure a managed device is required for MFA registration",
-        "staticStatus": null,
-        "statusExpression": "if ($MfaRegistrationDevicePolicy) { '[OK]' } else { '[WARN]' }",
-        "detailTemplate": "{MfaRegistrationDevicePolicyDetail}",
-        "auditProcedure": "Review CA policies targeting User Actions > Register security information with a compliant/HAADJ device grant control.",
-        "remediation": "Create a CA policy: User action = Register security information, Grant = Require compliant device. This prevents attackers from registering MFA on unmanaged devices.",
-        "tags": [
-          "conditional-access",
-          "mfa-registration",
-          "devices",
-          "l1"
-        ]
-      },
-      {
-        "id": "CIS-5.2.2.12",
-        "CISControl": "5.2.2.12",
-        "Level": "L1",
-        "title": "Ensure the device code sign-in flow is blocked",
-        "staticStatus": null,
-        "statusExpression": "if ($DeviceCodeBlockPolicy) { '[OK]' } else { '[FAIL]' }",
-        "detailTemplate": "{DeviceCodeBlockDetail}",
-        "auditProcedure": "Review CA policies for one blocking the device code authentication flow (authenticationFlows.transferMethods includes deviceCodeFlow).",
-        "remediation": "Create a CA policy: Conditions > Authentication flows > Device code flow, Grant = Block. Device code flow is abused in phishing attacks to steal tokens.",
-        "tags": [
-          "conditional-access",
-          "device-code",
-          "l1"
-        ]
-      },
-      {
-        "id": "CIS-5.2.2.1",
+        "id": "CIS-M365-5.2.2.1",
         "CISControl": "5.2.2.1",
         "Level": "L1",
-        "title": "Ensure MFA is enabled for all users with administrative roles via CA",
+        "source": "CIS Microsoft 365 Foundations Benchmark v6.0.1",
+        "title": "MFA required for all administrative roles (Conditional Access)",
         "staticStatus": null,
         "statusExpression": "if ($MfaAdminPolicy) { '[OK]' } else { '[FAIL]' }",
         "detailTemplate": "{MfaAdminPolicyDetail}",
-        "auditProcedure": "Verify at least one enabled CA policy targets admin directory roles with MFA or authentication strength grant.",
-        "remediation": "Create a CA policy targeting all privileged directory roles requiring MFA or phishing-resistant auth strength.",
-        "tags": [
-          "conditional-access",
-          "mfa",
-          "admin",
-          "l1"
-        ]
+        "remediation": "Create a Conditional Access policy targeting all directory roles (or at minimum Global Administrator and other privileged roles) that requires MFA for all cloud apps. Navigate to Entra ID > Protection > Conditional Access > New policy.",
+        "tags": ["mfa", "admins", "conditional-access", "l1"]
       },
       {
-        "id": "CIS-5.2.2.2",
+        "id": "CIS-M365-5.2.2.2",
         "CISControl": "5.2.2.2",
         "Level": "L1",
-        "title": "Ensure MFA is enabled for all users via Conditional Access",
+        "source": "CIS Microsoft 365 Foundations Benchmark v6.0.1",
+        "title": "MFA required for all users (Conditional Access)",
         "staticStatus": null,
         "statusExpression": "if ($MfaAllUsersPolicy) { '[OK]' } else { '[FAIL]' }",
         "detailTemplate": "{MfaAllUsersPolicyDetail}",
-        "auditProcedure": "Verify at least one enabled CA policy targets All Users with MFA grant control.",
-        "remediation": "Create a CA policy: Users = All Users, Apps = All cloud apps, Grant = Require MFA, State = Enabled.",
-        "tags": [
-          "conditional-access",
-          "mfa",
-          "l1"
-        ]
+        "remediation": "Create a Conditional Access policy targeting All Users that requires MFA for All cloud apps. Exclude break-glass accounts and service accounts with certificate-based authentication. Navigate to Entra ID > Protection > Conditional Access > New policy.",
+        "tags": ["mfa", "all-users", "conditional-access", "l1"]
       },
       {
-        "id": "CIS-5.2.2.3",
+        "id": "CIS-M365-5.2.2.3",
         "CISControl": "5.2.2.3",
         "Level": "L1",
-        "title": "Ensure legacy authentication is blocked via Conditional Access",
+        "source": "CIS Microsoft 365 Foundations Benchmark v6.0.1",
+        "title": "Legacy authentication protocols blocked (Conditional Access)",
         "staticStatus": null,
         "statusExpression": "if ($LegacyBlockPolicy) { '[OK]' } else { '[FAIL]' }",
         "detailTemplate": "{LegacyBlockDetail}",
-        "auditProcedure": "Verify at least one enabled CA policy blocks legacy auth clients (Exchange ActiveSync, Other clients).",
-        "remediation": "Create a CA policy: Client apps = Exchange ActiveSync + Other clients, Grant = Block.",
-        "tags": [
-          "conditional-access",
-          "legacy-auth",
-          "l1"
-        ]
+        "remediation": "Create a Conditional Access policy targeting All Users with condition 'Client apps: Exchange ActiveSync clients and Other clients' set to Block access. This prevents authentication via legacy protocols that do not support MFA.",
+        "tags": ["legacy-auth", "conditional-access", "l1"]
       },
       {
-        "id": "CIS-5.2.2.5",
+        "id": "CIS-M365-5.2.2.4",
+        "CISControl": "5.2.2.4",
+        "Level": "L1",
+        "source": "CIS Microsoft 365 Foundations Benchmark v6.0.1",
+        "title": "Sign-in frequency and non-persistent browser sessions enforced for admins",
+        "staticStatus": null,
+        "statusExpression": "if ($AdminSessionPolicy) { '[OK]' } else { '[WARN]' }",
+        "detailTemplate": "{AdminSessionPolicyDetail}",
+        "remediation": "Create a Conditional Access policy targeting administrative roles that configures session controls: set Sign-in frequency to 4 hours and enable Persistent browser session to 'Never persistent'. Navigate to Entra ID > Protection > Conditional Access.",
+        "tags": ["session", "admins", "conditional-access", "l1"]
+      },
+      {
+        "id": "CIS-M365-5.2.2.5",
         "CISControl": "5.2.2.5",
         "Level": "L2",
-        "title": "Ensure phishing-resistant MFA strength is required for administrators",
+        "source": "CIS Microsoft 365 Foundations Benchmark v6.0.1",
+        "title": "Phishing-resistant MFA strength required for administrative roles",
         "staticStatus": null,
         "statusExpression": "if ($PhishResistantAdminPolicy) { '[OK]' } else { '[WARN]' }",
         "detailTemplate": "{PhishResistantAdminDetail}",
-        "auditProcedure": "Verify a CA policy targets admin roles using Authentication Strength = Phishing-resistant MFA.",
-        "remediation": "Create a CA policy targeting privileged roles with Grant = Require authentication strength > Phishing-resistant MFA.",
-        "tags": [
-          "conditional-access",
-          "phishing-resistant",
-          "admin",
-          "l2"
-        ]
+        "remediation": "Create or update a Conditional Access policy targeting administrative roles to require the 'Phishing-resistant MFA strength' authentication strength (FIDO2 or Windows Hello for Business). Navigate to Entra ID > Protection > Conditional Access.",
+        "tags": ["phishing-resistant", "admins", "conditional-access", "fido2", "l2"]
+      },
+      {
+        "id": "CIS-M365-5.2.2.8",
+        "CISControl": "5.2.2.8",
+        "Level": "L2",
+        "source": "CIS Microsoft 365 Foundations Benchmark v6.0.1",
+        "title": "Sign-in risk medium and high blocked or requires MFA step-up (Conditional Access)",
+        "staticStatus": null,
+        "statusExpression": "if ($SignInRiskMedHighPolicy) { '[OK]' } else { '[WARN]' }",
+        "detailTemplate": "{SignInRiskMedHighDetail}",
+        "remediation": "Create a Conditional Access policy with Sign-in risk condition set to Medium and High that requires MFA or blocks access. Requires Microsoft Entra ID P2 licensing. Navigate to Entra ID > Protection > Conditional Access.",
+        "tags": ["sign-in-risk", "identity-protection", "conditional-access", "l2"]
+      },
+      {
+        "id": "CIS-M365-5.2.2.9",
+        "CISControl": "5.2.2.9",
+        "Level": "L1",
+        "source": "CIS Microsoft 365 Foundations Benchmark v6.0.1",
+        "title": "Managed/compliant device required for cloud app access (Conditional Access)",
+        "staticStatus": null,
+        "statusExpression": "if ($DeviceCompliancePolicy) { '[OK]' } else { '[WARN]' }",
+        "detailTemplate": "{DeviceCompliancePolicyDetail}",
+        "remediation": "Create a Conditional Access policy requiring devices to be marked as compliant or Hybrid Entra joined for access to cloud apps. Ensure Intune compliance policies are configured before enforcement. Navigate to Entra ID > Protection > Conditional Access.",
+        "tags": ["device-compliance", "intune", "conditional-access", "l1"]
+      },
+      {
+        "id": "CIS-M365-5.2.2.10",
+        "CISControl": "5.2.2.10",
+        "Level": "L1",
+        "source": "CIS Microsoft 365 Foundations Benchmark v6.0.1",
+        "title": "Managed device required to register or join devices and security info",
+        "staticStatus": null,
+        "statusExpression": "if ($MfaRegistrationDevicePolicy) { '[OK]' } else { '[WARN]' }",
+        "detailTemplate": "{MfaRegistrationDevicePolicyDetail}",
+        "remediation": "Create a Conditional Access policy for the 'Register or join devices' and 'Register security information' user actions that requires a compliant or Hybrid Entra joined device. This prevents rogue device registration.",
+        "tags": ["device-registration", "security-info", "conditional-access", "l1"]
+      },
+      {
+        "id": "CIS-M365-5.2.2.11",
+        "CISControl": "5.2.2.11",
+        "Level": "L1",
+        "source": "CIS Microsoft 365 Foundations Benchmark v6.0.1",
+        "title": "Sign-in frequency set to 'Every time' for Intune enrollment",
+        "staticStatus": null,
+        "statusExpression": "if ($IntuneEnrollFreqPolicy) { '[OK]' } else { '[WARN]' }",
+        "detailTemplate": "{IntuneEnrollFreqDetail}",
+        "remediation": "Create a Conditional Access policy for the 'Enroll devices' user action with session control Sign-in frequency set to 'Every time'. This ensures fresh authentication is required each time a device is enrolled into Intune.",
+        "tags": ["intune", "enrollment", "session", "conditional-access", "l1"]
+      },
+      {
+        "id": "CIS-M365-5.2.2.12",
+        "CISControl": "5.2.2.12",
+        "Level": "L1",
+        "source": "CIS Microsoft 365 Foundations Benchmark v6.0.1",
+        "title": "Device code authentication flow blocked (Conditional Access)",
+        "staticStatus": null,
+        "statusExpression": "if ($DeviceCodeBlockPolicy) { '[OK]' } else { '[WARN]' }",
+        "detailTemplate": "{DeviceCodeBlockDetail}",
+        "remediation": "Create a Conditional Access policy that blocks the device code flow. Under Authentication flows, select 'Device code flow' and set the grant control to Block. This prevents device code phishing attacks.",
+        "tags": ["device-code", "auth-flow", "conditional-access", "l1"]
       }
     ]
   },
   "Roles": {
-    "_section": "Identity and Access Management -- Privileged Access",
+    "_section": "Identity and Access Management -- Privileged Roles",
     "_cisChapter": "1.1",
+    "_source": "CIS M365 v6.0.1",
     "checks": [
       {
-        "id": "CIS-1.1.3-GA",
-        "CISControl": "1.1.3",
-        "Level": "L1",
-        "title": "Ensure between 2 and 5 Global Administrators are designated",
-        "staticStatus": null,
-        "statusExpression": "if ($GlobalAdmins.Count -ge 2 -and $GlobalAdmins.Count -le 5) { '[OK]' } elseif ($GlobalAdmins.Count -gt 5) { '[FAIL]' } else { '[WARN]' }",
-        "detailTemplate": "Ensure between 2 and 5 Global Administrators are designated. Currently {GlobalAdminCount} assigned.",
-        "auditProcedure": "Navigate to Entra ID > Roles and Administrators > Global Administrator and count active permanent assignments.",
-        "remediation": "Maintain at minimum 2 GAs (break-glass redundancy) and at maximum 5. Excess admins should use least-privilege roles.",
-        "tags": [
-          "roles",
-          "global-admin",
-          "l1"
-        ]
-      },
-      {
-        "id": "CIS-1.1.4-GA",
-        "CISControl": "1.1.4",
-        "Level": "L1",
-        "title": "Ensure GA accounts have no product licences",
-        "staticStatus": null,
-        "statusExpression": "if ($GALicensed -eq 0) { '[OK]' } else { '[FAIL]' }",
-        "detailTemplate": "Ensure GA accounts have no product licences. {GALicensed} GA account(s) currently have licences.",
-        "auditProcedure": "Check assigned licences for each Global Administrator account.",
-        "remediation": "Remove all product licences from GA accounts. Dedicated admin accounts should not have email or productivity licences.",
-        "tags": [
-          "roles",
-          "global-admin",
-          "licence",
-          "l1"
-        ]
-      },
-      {
-        "id": "CIS-1.1.5-GA",
-        "CISControl": "1.1.5",
-        "Level": "L1",
-        "title": "Ensure GA accounts have no mailboxes",
-        "staticStatus": null,
-        "statusExpression": "if ($GAMailbox -eq 0) { '[OK]' } else { '[FAIL]' }",
-        "detailTemplate": "Ensure GA accounts have no mailboxes. {GAMailbox} GA account(s) currently have a mailbox.",
-        "auditProcedure": "Check Exchange mailbox assignments for each Global Administrator account.",
-        "remediation": "Remove Exchange licences and mailboxes from all GA accounts. Admin accounts that receive email are vulnerable to phishing.",
-        "tags": [
-          "roles",
-          "global-admin",
-          "mailbox",
-          "l1"
-        ]
-      },
-      {
-        "id": "CIS-1.1.6-GA",
-        "CISControl": "1.1.6",
-        "Level": "L2",
-        "title": "Ensure GA accounts are cloud-only",
-        "staticStatus": "[INFO]",
-        "detail": "Ensure GA accounts are cloud-only (OnPremisesSyncEnabled = false). Verify manually.",
-        "auditProcedure": "Check the OnPremisesSyncEnabled property for each GA account. Synced accounts are controlled by on-premises AD which may be compromised.",
-        "remediation": "Create dedicated cloud-only admin accounts. Do not assign admin roles to AD-synced accounts.",
-        "tags": [
-          "roles",
-          "global-admin",
-          "hybrid",
-          "l2"
-        ],
-        "detailTemplate": "Verify GA accounts have OnPremisesSyncEnabled = false. Cloud-only admin accounts prevent on-premises AD compromise from escalating to cloud admin access."
-      },
-      {
-        "id": "CIS-1.1.7-GA",
-        "CISControl": "1.1.7",
-        "Level": "L2",
-        "title": "Ensure only user objects hold the GA role",
-        "staticStatus": null,
-        "statusExpression": "if ($GANonUser -eq 0) { '[OK]' } else { '[FAIL]' }",
-        "detailTemplate": "Ensure only user objects hold the GA role. {GANonUser} non-user principal(s) currently hold GA.",
-        "auditProcedure": "Review GA role members for any service principals or managed identities.",
-        "remediation": "Remove service principals and managed identities from the Global Administrator role immediately.",
-        "tags": [
-          "roles",
-          "global-admin",
-          "service-principal",
-          "l2"
-        ]
-      },
-      {
-        "id": "CIS-1.1.1",
+        "id": "CIS-M365-1.1.1",
         "CISControl": "1.1.1",
         "Level": "L1",
-        "title": "Ensure administrative accounts are cloud-only (not synced from on-prem)",
+        "source": "CIS Microsoft 365 Foundations Benchmark v6.0.1",
+        "title": "Administrative accounts are cloud-only (not synced from on-premises)",
         "staticStatus": null,
         "statusExpression": "if ($SyncedAdminCount -eq 0) { '[OK]' } else { '[FAIL]' }",
-        "detailTemplate": "{SyncedAdminCount} admin account(s) are synced from on-premises AD. Cloud-only admin accounts are required to prevent on-prem compromise from escalating to cloud admin.",
-        "auditProcedure": "Check OnPremisesSyncEnabled = true for all users holding privileged directory roles.",
-        "remediation": "Create dedicated cloud-only admin accounts. Remove admin role assignments from AD-synced accounts.",
-        "tags": [
-          "roles",
-          "cloud-only",
-          "hybrid",
-          "l1"
-        ]
+        "detailTemplate": "{SyncedAdminCount} privileged admin account(s) are synced from on-premises. Cloud-only admin accounts are required.",
+        "remediation": "Create separate cloud-only accounts for all privileged roles. Remove role assignments from on-premises synced accounts. On-premises compromises should not cascade to cloud admin access.",
+        "tags": ["admins", "hybrid", "cloud-only", "roles", "l1"]
       },
       {
-        "id": "CIS-1.1.2",
+        "id": "CIS-M365-1.1.2",
         "CISControl": "1.1.2",
         "Level": "L1",
-        "title": "Ensure two emergency access (break-glass) accounts are defined",
+        "source": "CIS Microsoft 365 Foundations Benchmark v6.0.1",
+        "title": "At least two emergency access (break-glass) accounts defined",
         "staticStatus": null,
         "statusExpression": "if ($BreakGlassCount -ge 2) { '[OK]' } elseif ($BreakGlassCount -eq 1) { '[WARN]' } else { '[FAIL]' }",
-        "detailTemplate": "{BreakGlassCount} break-glass account(s) detected (accounts excluded from all enabled CA policies). Minimum 2 required.",
-        "auditProcedure": "Identify accounts excluded from ALL enabled CA policies -- these are break-glass candidates.",
-        "remediation": "Create at least 2 break-glass accounts excluded from all CA policies. Store credentials in a vault, configure sign-in alerts, no licences, no MFA registration on personal devices.",
-        "tags": [
-          "roles",
-          "break-glass",
-          "emergency-access",
-          "l1"
-        ]
+        "detailTemplate": "{BreakGlassCount} emergency access (break-glass) account(s) detected (excluded from all enabled CA policies). Minimum 2 required.",
+        "remediation": "Create at least two cloud-only Global Administrator break-glass accounts. Exclude them from all Conditional Access policies. Store credentials securely offline. Monitor usage via alerts. See Microsoft guidance on emergency access accounts.",
+        "tags": ["break-glass", "emergency-access", "admins", "l1"]
+      },
+      {
+        "id": "CIS-M365-1.1.3",
+        "CISControl": "1.1.3",
+        "Level": "L1",
+        "source": "CIS Microsoft 365 Foundations Benchmark v6.0.1",
+        "title": "Between 2 and 4 Global Administrators designated",
+        "staticStatus": null,
+        "statusExpression": "if ($GlobalAdminCount -ge 2 -and $GlobalAdminCount -le 4) { '[OK]' } elseif ($GlobalAdminCount -le 6) { '[WARN]' } else { '[FAIL]' }",
+        "detailTemplate": "{GlobalAdminCount} Global Administrator(s) are designated. CIS recommends 2-4.",
+        "remediation": "Maintain 2-4 Global Administrators. Remove excess Global Administrator assignments and replace with least-privilege roles (e.g. Exchange Administrator, User Administrator). Use PIM for just-in-time elevation where more admins are needed.",
+        "tags": ["global-admin", "roles", "least-privilege", "l1"]
+      },
+      {
+        "id": "CIS-M365-1.1.4",
+        "CISControl": "1.1.4",
+        "Level": "L1",
+        "source": "CIS Microsoft 365 Foundations Benchmark v6.0.1",
+        "title": "Admin accounts use reduced-licence footprint (no productivity licences)",
+        "staticStatus": null,
+        "statusExpression": "if ($GALicensed -eq 0) { '[OK]' } else { '[WARN]' }",
+        "detailTemplate": "{GALicensed} Global Administrator account(s) have product licences assigned. Admin accounts should use dedicated admin-only licences with no productivity app access.",
+        "remediation": "Remove M365/O365 product licences from dedicated admin accounts. Admin accounts should only use licences required for the admin role (e.g. Entra ID P2 for PIM). This reduces the attack surface if the admin account is compromised.",
+        "tags": ["global-admin", "licences", "least-privilege", "roles", "l1"]
       }
     ]
   },
   "Users": {
-    "_section": "Identity and Access Management / Audit -- User Accounts",
-    "_cisChapter": "1.1, 6.1",
+    "_section": "Identity and Access Management -- User Accounts",
+    "_cisChapter": "1.1, 1.3, best-practice",
+    "_source": "CIS M365 v6.0.1",
     "checks": [
       {
-        "id": "CIS-1.1.8",
-        "CISControl": "1.1.8",
+        "id": "CIS-M365-USR-STALE",
+        "CISControl": "best-practice",
         "Level": "L1",
-        "title": "Ensure accounts that have never signed in are reviewed",
+        "source": "CIS Microsoft 365 Foundations Benchmark v6.0.1",
+        "title": "Stale user accounts (inactive >90 days) reviewed and disabled",
         "staticStatus": null,
-        "statusExpression": "if ($NeverSignedIn -eq 0) { '[OK]' } else { '[WARN]' }",
-        "detailTemplate": "Ensure accounts that have never signed in are reviewed and removed. {NeverSignedIn} enabled account(s) have never signed in.",
-        "auditProcedure": "Use Entra ID sign-in activity report filtered to LastSignInDateTime = null with AccountEnabled = true.",
-        "remediation": "Review and disable or delete accounts that have never signed in. These may be orphaned provisioning artefacts.",
-        "tags": [
-          "users",
-          "never-signed-in",
-          "l1"
-        ]
+        "statusExpression": "if ($StaleCount -eq 0) { '[OK]' } elseif ($StaleCount -le 10) { '[WARN]' } else { '[FAIL]' }",
+        "detailTemplate": "{StaleCount} user account(s) inactive for >90 days. Review and disable/remove stale accounts.",
+        "remediation": "Review all accounts inactive for more than 90 days. Disable accounts no longer in use and schedule deletion after a retention period. Use Entra ID > Users > Sign-in activity or Microsoft Entra Recommendations to identify stale accounts.",
+        "tags": ["users", "stale", "lifecycle", "l1"]
       },
       {
-        "id": "CIS-6.1.1",
-        "CISControl": "6.1.1",
+        "id": "CIS-M365-USR-GUEST",
+        "CISControl": "best-practice",
         "Level": "L1",
-        "title": "Ensure stale user accounts are disabled or removed",
+        "source": "CIS Microsoft 365 Foundations Benchmark v6.0.1",
+        "title": "Guest accounts do not hold privileged directory roles",
         "staticStatus": null,
-        "statusExpression": "if ($StaleCount -eq 0) { '[OK]' } elseif ($StaleCount -le 3) { '[WARN]' } else { '[FAIL]' }",
-        "detailTemplate": "Ensure stale user accounts (inactive >30 days) are disabled or removed. {StaleCount} enabled member account(s) have not signed in for >90 days.",
-        "auditProcedure": "Filter sign-in activity for LastSignInDateTime older than 90 days with AccountEnabled = true.",
-        "remediation": "Disable accounts inactive for 90+ days. Implement Entra ID Lifecycle Workflows or automation for ongoing detection.",
-        "tags": [
-          "users",
-          "stale",
-          "l1"
-        ]
+        "statusExpression": "if ($GuestAdminCount -eq 0) { '[OK]' } else { '[FAIL]' }",
+        "detailTemplate": "{GuestAdminCount} guest account(s) hold privileged directory roles. Guest accounts must not hold admin roles.",
+        "remediation": "Remove all directory role assignments from guest accounts. If external users require admin access, they must have a dedicated member account created for that purpose. Review and remediate in Entra ID > Roles and administrators.",
+        "tags": ["guests", "roles", "least-privilege", "l1"]
       },
       {
-        "id": "CIS-6.1.2",
-        "CISControl": "6.1.2",
+        "id": "CIS-M365-USR-NEVERLOGIN",
+        "CISControl": "best-practice",
         "Level": "L1",
-        "title": "Ensure guest user access is reviewed regularly",
+        "source": "CIS Microsoft 365 Foundations Benchmark v6.0.1",
+        "title": "Accounts that have never signed in reviewed and removed",
         "staticStatus": null,
-        "statusExpression": "if ($GuestCount -eq 0) { '[OK]' } elseif ($GuestCount -le 10) { '[WARN]' } else { '[FAIL]' }",
-        "detailTemplate": "Ensure guest user access is reviewed regularly. {GuestCount} guest account(s) in tenant. Review all guests for business justification.",
-        "auditProcedure": "List all users with UserType = Guest and review last sign-in date and group memberships.",
-        "remediation": "Remove guests without current business justification. Enable recurring Access Reviews for all guest users.",
-        "tags": [
-          "users",
-          "guests",
-          "l1"
-        ]
-      },
-      {
-        "id": "CIS-6.1.3",
-        "CISControl": "6.1.3",
-        "Level": "L2",
-        "title": "Ensure guest accounts do not have unnecessary licences",
-        "staticStatus": null,
-        "statusExpression": "if ($LicensedGuests -eq 0) { '[OK]' } else { '[WARN]' }",
-        "detailTemplate": "Ensure guest accounts do not have unnecessary licences. {LicensedGuests} guest account(s) have licences assigned.",
-        "auditProcedure": "Check AssignedLicenses for all guest accounts.",
-        "remediation": "Remove product licences from guest accounts unless there is a documented business requirement.",
-        "tags": [
-          "users",
-          "guests",
-          "licence",
-          "l2"
-        ]
-      },
-      {
-        "id": "CIS-1.1.2-SEP",
-        "CISControl": "1.1.2",
-        "Level": "L1",
-        "title": "Ensure privileged users have separate dedicated admin accounts",
-        "staticStatus": "[INFO]",
-        "detail": "Ensure privileged users have separate dedicated admin accounts. Verify GA and other admin UPNs are not used for daily activities.",
-        "auditProcedure": "Review GA/admin account UPNs for naming convention compliance. Compare against regular user UPNs.",
-        "remediation": "Enforce a naming convention for admin accounts (e.g. adm-username@domain). Admin accounts should not be used for daily productivity.",
-        "tags": [
-          "users",
-          "admin",
-          "separation",
-          "l1"
-        ],
-        "detailTemplate": "Verify Global Administrator and other privileged role holders use dedicated admin accounts (e.g. adm-user@domain) separate from their daily-use accounts."
+        "statusExpression": "if ($NeverSignedIn -eq 0) { '[OK]' } elseif ($NeverSignedIn -le 5) { '[WARN]' } else { '[FAIL]' }",
+        "detailTemplate": "{NeverSignedIn} user account(s) have never signed in. Unused accounts represent unnecessary attack surface.",
+        "remediation": "Review all accounts that have never signed in. Confirm whether they are intended service accounts or provisioning errors. Disable or delete accounts that are not required. Use Entra ID > Users and filter by sign-in activity.",
+        "tags": ["users", "lifecycle", "never-signed-in", "l1"]
       }
     ]
   },
   "Applications": {
-    "_section": "Application Management -- App Registrations and OAuth",
-    "_cisChapter": "8.1, 8.2",
+    "_section": "Identity and Access Management -- Application Registrations",
+    "_cisChapter": "5.1.5, best-practice",
+    "_source": "CIS M365 v6.0.1",
     "checks": [
       {
-        "id": "CIS-8.1.1",
-        "CISControl": "8.1.1",
+        "id": "CIS-M365-APP-EXPIRED",
+        "CISControl": "5.1.5",
         "Level": "L1",
-        "title": "Ensure app registration credentials are not expired",
+        "source": "CIS Microsoft 365 Foundations Benchmark v6.0.1",
+        "title": "No app registrations with expired client secrets or certificates",
         "staticStatus": null,
         "statusExpression": "if ($ExpiredSecrets -eq 0) { '[OK]' } else { '[FAIL]' }",
-        "detailTemplate": "Ensure app registration credentials (secrets/certificates) are not expired. {ExpiredSecrets} app(s) have expired credentials.",
-        "auditProcedure": "Review App Registrations > Certificates and secrets for any with an expiry date in the past.",
-        "remediation": "Rotate all expired credentials immediately. Implement Azure Monitor alerts for upcoming credential expiry.",
-        "tags": [
-          "applications",
-          "secrets",
-          "l1"
-        ]
+        "detailTemplate": "{ExpiredSecrets} app registration(s) have expired client secrets or certificates. Expired credentials may cause service outages.",
+        "remediation": "Rotate expired credentials immediately. Navigate to Entra ID > App registrations > [App] > Certificates & secrets. Add new credentials, update the application configuration, then remove the expired credentials.",
+        "tags": ["apps", "credentials", "expired", "l1"]
       },
       {
-        "id": "CIS-8.1.2",
-        "CISControl": "8.1.2",
+        "id": "CIS-M365-APP-EXPIRING",
+        "CISControl": "5.1.5",
         "Level": "L1",
-        "title": "Ensure app credentials are rotated before expiry",
+        "source": "CIS Microsoft 365 Foundations Benchmark v6.0.1",
+        "title": "App registration credentials rotated before expiry (within 30 days)",
         "staticStatus": null,
-        "statusExpression": "if ($ExpiringSecrets -eq 0) { '[OK]' } else { '[WARN]' }",
-        "detailTemplate": "Ensure app credentials are rotated before expiry. {ExpiringSecrets} app(s) have credentials expiring within 30 days.",
-        "auditProcedure": "Review App Registrations > Certificates and secrets for credentials expiring within 30 days.",
-        "remediation": "Rotate credentials expiring within 30 days. Set up calendar reminders or automated rotation pipelines.",
-        "tags": [
-          "applications",
-          "secrets",
-          "expiry",
-          "l1"
-        ]
+        "statusExpression": "if ($ExpiringSecrets -eq 0) { '[OK]' } elseif ($ExpiringSecrets -le 3) { '[WARN]' } else { '[FAIL]' }",
+        "detailTemplate": "{ExpiringSecrets} app registration(s) have credentials expiring within 30 days. Rotate before expiry.",
+        "remediation": "Proactively rotate credentials expiring within 30 days to avoid service disruption. Implement a credential rotation process or use managed identities and federated credentials where possible to eliminate secret management.",
+        "tags": ["apps", "credentials", "expiring", "rotation", "l1"]
       },
       {
-        "id": "CIS-8.1.3",
-        "CISControl": "8.1.3",
-        "Level": "L2",
-        "title": "Ensure app credentials are not older than 12 months",
-        "staticStatus": null,
-        "statusExpression": "if ($OldSecrets -eq 0) { '[OK]' } else { '[FAIL]' }",
-        "detailTemplate": "Ensure app credentials are not older than 12 months. {OldSecrets} app(s) have credentials older than 12 months.",
-        "auditProcedure": "Check creation date of all app credentials. Flag any older than 12 months.",
-        "remediation": "Implement a maximum 12-month secret lifetime policy. Rotate all credentials exceeding this age.",
-        "tags": [
-          "applications",
-          "secrets",
-          "rotation",
-          "l2"
-        ]
-      },
-      {
-        "id": "CIS-8.1.4",
-        "CISControl": "8.1.4",
-        "Level": "L2",
-        "title": "Ensure multi-tenant app registrations are minimised",
-        "staticStatus": null,
-        "statusExpression": "if ($MultiTenant -eq 0) { '[OK]' } elseif ($MultiTenant -le 2) { '[WARN]' } else { '[FAIL]' }",
-        "detailTemplate": "Ensure multi-tenant application registrations are minimised and reviewed. {MultiTenant} multi-tenant app(s) registered.",
-        "auditProcedure": "Review App Registrations filtered by SignInAudience = AzureADMultipleOrgs or AzureADandPersonalMicrosoftAccount.",
-        "remediation": "Change multi-tenant apps to single-tenant (AzureADMyOrg) unless cross-tenant access is a business requirement.",
-        "tags": [
-          "applications",
-          "multi-tenant",
-          "l2"
-        ]
-      },
-      {
-        "id": "CIS-8.2.1",
-        "CISControl": "8.2.1",
+        "id": "CIS-M365-APP-OLD",
+        "CISControl": "5.1.5",
         "Level": "L1",
-        "title": "Ensure admin consent is required for OAuth app permissions",
-        "staticStatus": "[INFO]",
-        "detail": "Ensure admin consent is required for OAuth app permissions (no user-level consent for high-privilege scopes). Review OAuth2 Grants section for AllPrincipals admin-consented grants.",
-        "auditProcedure": "Navigate to Entra ID > Enterprise Apps > Consent and permissions > User consent settings. Verify user consent is disabled or limited to low-risk permissions from verified publishers.",
-        "remediation": "Disable user consent or restrict to 'Allow user consent for apps from verified publishers, for selected permissions (recommended)'.",
-        "tags": [
-          "applications",
-          "oauth",
-          "consent",
-          "l1"
-        ],
-        "detailTemplate": "Ensure admin consent is required for OAuth app permissions. Review OAuth2 Grants section for AllPrincipals admin-consented grants with high-privilege scopes."
+        "source": "CIS Microsoft 365 Foundations Benchmark v6.0.1",
+        "title": "App registration credentials not older than 12 months",
+        "staticStatus": null,
+        "statusExpression": "if ($OldSecrets -eq 0) { '[OK]' } else { '[WARN]' }",
+        "detailTemplate": "{OldSecrets} app registration(s) have credentials older than 12 months. Rotate annually.",
+        "remediation": "Establish an annual credential rotation policy for all app registrations. Consider replacing long-lived secrets with managed identities or federated credentials (workload identity federation) to eliminate static secrets entirely.",
+        "tags": ["apps", "credentials", "rotation", "l1"]
+      },
+      {
+        "id": "CIS-M365-APP-MULTITENANT",
+        "CISControl": "5.1.5",
+        "Level": "L2",
+        "source": "CIS Microsoft 365 Foundations Benchmark v6.0.1",
+        "title": "Multi-tenant app registrations minimised and reviewed",
+        "staticStatus": null,
+        "statusExpression": "if ($MultiTenant -eq 0) { '[OK]' } elseif ($MultiTenant -le 3) { '[WARN]' } else { '[FAIL]' }",
+        "detailTemplate": "{MultiTenant} multi-tenant app registration(s) found. Review to confirm external access is intentional.",
+        "remediation": "Review all multi-tenant app registrations and confirm business justification. Change to single-tenant where external access is not required. Navigate to Entra ID > App registrations > [App] > Authentication and set Supported account types to 'Accounts in this organizational directory only'.",
+        "tags": ["apps", "multi-tenant", "external-access", "l2"]
       }
     ]
   },
   "Devices": {
-    "_section": "Device Management",
-    "_cisChapter": "2.1",
+    "_section": "Identity and Access Management -- Device Management",
+    "_cisChapter": "5.1.4, 4.1, 4.2",
+    "_source": "CIS M365 v6.0.1",
     "checks": [
       {
-        "id": "CIS-2.1.1",
-        "CISControl": "2.1.1",
+        "id": "CIS-M365-5.1.4.1",
+        "CISControl": "5.1.4.1",
+        "Level": "L2",
+        "source": "CIS Microsoft 365 Foundations Benchmark v6.0.1",
+        "title": "Ability to join devices to Entra ID restricted to a specific group",
+        "staticStatus": "[INFO]",
+        "detail": "Verify in Entra ID > Devices > Device Settings that 'Users may join devices to Entra ID' is set to a specific group rather than All Users.",
+        "remediation": "Navigate to Entra ID > Devices > Device Settings and change 'Users may join devices to Entra ID' from 'All' to 'Selected' and specify an approved group. This limits uncontrolled device joins.",
+        "tags": ["devices", "device-join", "restriction", "l2"]
+      },
+      {
+        "id": "CIS-M365-5.1.4.2",
+        "CISControl": "5.1.4.2",
         "Level": "L1",
-        "title": "Ensure mobile devices require management enrollment",
+        "source": "CIS Microsoft 365 Foundations Benchmark v6.0.1",
+        "title": "Maximum number of devices per user is limited",
+        "staticStatus": "[INFO]",
+        "detail": "Verify in Entra ID > Devices > Device Settings that 'Maximum number of devices per user' is set to a value less than 50 (recommend 10-20).",
+        "remediation": "Navigate to Entra ID > Devices > Device Settings and set 'Maximum number of devices per user' to an appropriate limit (10-20). This prevents excessive device registration and limits blast radius if an account is compromised.",
+        "tags": ["devices", "device-limit", "l1"]
+      },
+      {
+        "id": "CIS-M365-5.1.4.3",
+        "CISControl": "5.1.4.3",
+        "Level": "L1",
+        "source": "CIS Microsoft 365 Foundations Benchmark v6.0.1",
+        "title": "Global Administrator role not added as local administrator on Entra-joined devices",
+        "staticStatus": "[INFO]",
+        "detail": "Verify in Entra ID > Devices > Device Settings that 'Additional local administrators on all Entra joined devices' does not include Global Administrator.",
+        "remediation": "Navigate to Entra ID > Devices > Device Settings > Manage Additional local administrators on all Entra joined devices and remove the Global Administrator role. Use a dedicated Local Device Administrator role or specific group instead.",
+        "tags": ["devices", "local-admin", "global-admin", "l1"]
+      },
+      {
+        "id": "CIS-M365-5.1.4.4",
+        "CISControl": "5.1.4.4",
+        "Level": "L1",
+        "source": "CIS Microsoft 365 Foundations Benchmark v6.0.1",
+        "title": "Local administrator assignment during Entra join limited to specific group",
+        "staticStatus": "[INFO]",
+        "detail": "Verify that 'Additional local administrators on all Entra joined devices' is set to None or a specific group (not All users).",
+        "remediation": "Navigate to Entra ID > Devices > Device Settings and ensure 'Additional local administrators on all Entra joined devices' is either empty (None) or restricted to a specific approved group. Avoid granting local admin rights to all users.",
+        "tags": ["devices", "local-admin", "restriction", "l1"]
+      },
+      {
+        "id": "CIS-M365-5.1.4.5",
+        "CISControl": "5.1.4.5",
+        "Level": "L1",
+        "source": "CIS Microsoft 365 Foundations Benchmark v6.0.1",
+        "title": "Microsoft Entra Local Administrator Password Solution (LAPS) enabled",
+        "staticStatus": "[INFO]",
+        "detail": "Verify in Entra ID > Devices > Device Settings that 'Enable Microsoft Entra Local Administrator Password Solution' is set to Yes.",
+        "remediation": "Navigate to Entra ID > Devices > Device Settings and set 'Enable Microsoft Entra Local Administrator Password Solution (LAPS)' to Yes. LAPS rotates local admin passwords automatically and stores them securely in Entra ID.",
+        "tags": ["devices", "laps", "local-admin", "l1"]
+      },
+      {
+        "id": "CIS-M365-5.1.4.6",
+        "CISControl": "5.1.4.6",
+        "Level": "L2",
+        "source": "CIS Microsoft 365 Foundations Benchmark v6.0.1",
+        "title": "Users restricted from self-service recovery of BitLocker keys",
+        "staticStatus": "[INFO]",
+        "detail": "Verify in Entra ID > Devices > Device Settings that 'Restrict users from recovering the BitLocker key(s) for their owned devices' is set to Yes.",
+        "remediation": "Navigate to Entra ID > Devices > Device Settings and set 'Restrict users from recovering the BitLocker key(s) for their owned devices' to Yes. BitLocker key retrieval should be controlled by IT administrators.",
+        "tags": ["devices", "bitlocker", "encryption", "l2"]
+      },
+      {
+        "id": "CIS-M365-DEV-MANAGED",
+        "CISControl": "best-practice",
+        "Level": "L1",
+        "source": "CIS Microsoft 365 Foundations Benchmark v6.0.1",
+        "title": "Majority of devices enrolled in device management (>=80%)",
         "staticStatus": null,
         "statusExpression": "if ($ManagedPct -ge 80) { '[OK]' } elseif ($ManagedPct -ge 50) { '[WARN]' } else { '[FAIL]' }",
-        "detailTemplate": "Ensure mobile devices require management enrollment. {ManagedCount} of {TotalDev} devices ({ManagedPct}%) are managed via Intune/MDM.",
-        "auditProcedure": "Review Entra ID Devices filtered by IsManaged = true vs total device count.",
-        "remediation": "Enable Intune auto-enrolment in Entra ID > Mobility (MDM and MAM). Require MDM enrolment as a CA prerequisite.",
-        "tags": [
-          "devices",
-          "mdm",
-          "intune",
-          "l1"
-        ]
+        "detailTemplate": "{ManagedCount} of {TotalDev} devices ({ManagedPct}%) are managed. Target: >=80%.",
+        "remediation": "Enroll unmanaged devices into Microsoft Intune. Use Conditional Access to require compliant devices for cloud app access, which drives device enrollment. Review unmanaged devices in Intune > Devices > All devices.",
+        "tags": ["devices", "intune", "managed", "enrollment", "l1"]
       },
       {
-        "id": "CIS-2.1.2",
-        "CISControl": "2.1.2",
+        "id": "CIS-M365-DEV-COMPLIANT",
+        "CISControl": "best-practice",
         "Level": "L1",
-        "title": "Ensure device compliance policies are configured",
+        "source": "CIS Microsoft 365 Foundations Benchmark v6.0.1",
+        "title": "Device compliance policies configured and majority of devices compliant (>=80%)",
         "staticStatus": null,
         "statusExpression": "if ($CompliantPct -ge 80) { '[OK]' } elseif ($CompliantPct -ge 50) { '[WARN]' } else { '[FAIL]' }",
-        "detailTemplate": "Ensure device compliance policies are configured. {CompliantCnt} of {TotalDev} devices ({CompliantPct}%) are compliant with Intune policies.",
-        "auditProcedure": "Review Intune > Devices > Compliance policies. Verify policies are assigned to all device groups.",
-        "remediation": "Create and assign Intune compliance policies for Windows, iOS, Android, and macOS covering encryption, PIN requirements, OS version minimums.",
-        "tags": [
-          "devices",
-          "compliance",
-          "intune",
-          "l1"
-        ]
+        "detailTemplate": "{CompliantCnt} of {TotalDev} devices ({CompliantPct}%) are compliant. Configure Intune compliance policies.",
+        "remediation": "Create Intune device compliance policies for each device platform (Windows, iOS, Android, macOS). Define minimum security requirements (encryption, OS version, antivirus). Pair with Conditional Access to enforce compliance.",
+        "tags": ["devices", "intune", "compliance", "l1"]
       },
       {
-        "id": "CIS-2.1.3",
-        "CISControl": "2.1.3",
-        "Level": "L2",
-        "title": "Ensure stale devices are removed from Entra ID",
+        "id": "CIS-M365-DEV-STALE",
+        "CISControl": "best-practice",
+        "Level": "L1",
+        "source": "CIS Microsoft 365 Foundations Benchmark v6.0.1",
+        "title": "Stale devices (inactive >90 days) removed from directory",
         "staticStatus": null,
-        "statusExpression": "if ($Stale90Cnt -eq 0) { '[OK]' } elseif ($Stale90Cnt -le 3) { '[WARN]' } else { '[FAIL]' }",
-        "detailTemplate": "Ensure stale devices (inactive >90 days) are removed from Entra ID. {Stale90Cnt} device(s) have not signed in for >90 days.",
-        "auditProcedure": "Filter Entra ID Devices by ApproximateLastSignInDateTime older than 90 days.",
-        "remediation": "Delete devices inactive >90 days. Configure an automated cleanup policy in Intune or via Azure Automation.",
-        "tags": [
-          "devices",
-          "stale",
-          "l2"
-        ]
-      },
-      {
-        "id": "CIS-2.1.4",
-        "CISControl": "2.1.4",
-        "Level": "L2",
-        "title": "Ensure CA requires device compliance before granting access",
-        "staticStatus": "[INFO]",
-        "detail": "Ensure Conditional Access requires device compliance before granting access to cloud apps. Verify in Conditional Access section.",
-        "auditProcedure": "Review CA policies for one with Grant = Require device to be marked as compliant in Enabled state targeting All cloud apps.",
-        "remediation": "Create or update a CA policy to require device compliance as a grant condition for All cloud apps.",
-        "tags": [
-          "devices",
-          "conditional-access",
-          "compliance",
-          "l2"
-        ],
-        "detailTemplate": "Ensure a CA policy requires device compliance before granting access to cloud apps. Verify in the Conditional Access section that a compliant device grant control exists."
+        "statusExpression": "if ($Stale90Cnt -eq 0) { '[OK]' } elseif ($Stale90Cnt -le 10) { '[WARN]' } else { '[FAIL]' }",
+        "detailTemplate": "{Stale90Cnt} device(s) have not signed in for >90 days. Remove stale devices to reduce attack surface.",
+        "remediation": "Disable and delete device objects that have not signed in for more than 90 days. Review stale devices in Entra ID > Devices > All devices, filtered by last sign-in date. Consider automating cleanup with an Entra ID stale device cleanup policy.",
+        "tags": ["devices", "stale", "lifecycle", "l1"]
       }
     ]
   },
   "TenantSettings": {
     "_section": "Identity and Access Management -- Tenant Settings",
-    "_cisChapter": "5.1",
+    "_cisChapter": "5.1.2, 5.1.3, 5.1.5, 5.1.6, 5.1.8, 5.2.3",
+    "_source": "CIS M365 v6.0.1",
     "checks": [
       {
-        "id": "CIS-5.1.1",
-        "CISControl": "5.1.1",
-        "Level": "L1",
-        "title": "Ensure users cannot register applications",
+        "id": "CIS-M365-5.1.2.2",
+        "CISControl": "5.1.2.2",
+        "Level": "L2",
+        "source": "CIS Microsoft 365 Foundations Benchmark v6.0.1",
+        "title": "Non-admin users cannot register third-party applications",
         "staticStatus": null,
         "statusExpression": "if (-not $CanRegApps) { '[OK]' } else { '[WARN]' }",
-        "detailTemplate": "Ensure users cannot register applications. Current setting: {CanRegAppsDetail}.",
-        "auditProcedure": "Navigate to Entra ID > User settings. Check 'Users can register applications' toggle.",
-        "remediation": "Set 'Users can register applications' to No in Entra ID > User settings. Only admins should register apps.",
-        "tags": [
-          "tenant-settings",
-          "app-registration",
-          "l1"
-        ]
+        "detailTemplate": "App registration by users: {CanRegAppsState}. Restrict app registration to admins only.",
+        "remediation": "Navigate to Entra ID > Users > User Settings and set 'Users can register applications' to No. This ensures only administrators can register app registrations, preventing uncontrolled OAuth app creation.",
+        "tags": ["tenant", "app-registration", "users", "l2"]
       },
       {
-        "id": "CIS-5.1.2",
-        "CISControl": "5.1.2",
-        "Level": "L1",
-        "title": "Ensure only admins can invite guest users",
-        "staticStatus": null,
-        "statusExpression": "if ($InviteLevel -in @('adminsAndGuestInviters','none')) { '[OK]' } elseif ($InviteLevel -eq 'adminsGuestInvitersAndAllMembers') { '[WARN]' } else { '[FAIL]' }",
-        "detailTemplate": "Ensure only admins can invite guest users. Current setting: {InviteLevel}.",
-        "auditProcedure": "Navigate to Entra ID > External Identities > External collaboration settings. Check guest invite restriction setting.",
-        "remediation": "Set guest invite restriction to 'Only users assigned to specific admin roles can invite guest users' in External collaboration settings.",
-        "tags": [
-          "tenant-settings",
-          "guests",
-          "b2b",
-          "l1"
-        ]
-      },
-      {
-        "id": "CIS-5.2.1",
-        "CISControl": "5.2.1",
-        "Level": "L1",
-        "title": "Ensure admin consent workflow is enabled",
-        "staticStatus": "[INFO]",
-        "detail": "Ensure admin consent workflow is enabled so users can request admin approval for app permissions rather than being blocked.",
-        "auditProcedure": "Navigate to Entra ID > Enterprise Applications > Consent and permissions > Admin consent workflow settings.",
-        "remediation": "Enable admin consent workflow in Entra ID > Enterprise Apps > Consent and permissions > Admin consent workflow.",
-        "tags": [
-          "tenant-settings",
-          "consent",
-          "l1"
-        ],
-        "detailTemplate": "Admin consent workflow: {AdminConsentWorkflowState}. Without this workflow, users blocked from consenting to apps have no way to request access from admins."
-      },
-      {
-        "id": "CIS-5.2.2",
-        "CISControl": "5.2.2",
-        "Level": "L2",
-        "title": "Ensure user consent to apps is disabled or restricted",
-        "staticStatus": "[INFO]",
-        "detail": "Ensure user consent to apps is disabled or restricted to verified publishers only (set in Entra ID > Enterprise Apps > Consent and permissions).",
-        "auditProcedure": "Navigate to Entra ID > Enterprise Applications > Consent and permissions > User consent settings.",
-        "remediation": "Set user consent to 'Allow user consent for apps from verified publishers, for selected permissions' or disable entirely and use admin consent workflow.",
-        "tags": [
-          "tenant-settings",
-          "consent",
-          "l2"
-        ],
-        "detailTemplate": "User consent policy: {UserConsentPolicy}. Users should not be able to consent to apps accessing company data without admin approval."
-      },
-      {
-        "id": "CIS-5.1.2.1",
-        "CISControl": "5.1.2.1",
-        "Level": "L1",
-        "title": "Ensure Per-User MFA is disabled (use CA instead)",
-        "staticStatus": null,
-        "statusExpression": "if ($PerUserMfaCount -eq 0) { '[OK]' } elseif ($PerUserMfaCount -le 3) { '[WARN]' } else { '[FAIL]' }",
-        "detailTemplate": "{PerUserMfaCount} user(s) have per-user MFA enabled. Per-user MFA should be replaced with Conditional Access-based MFA.",
-        "auditProcedure": "Check for users with StrongAuthenticationRequirements set (per-user MFA). See Legacy Per-User MFA State table.",
-        "remediation": "Migrate to CA-based MFA. Set per-user MFA state to Disabled once CA enforces MFA for all users.",
-        "tags": [
-          "mfa",
-          "per-user-mfa",
-          "l1"
-        ]
-      },
-      {
-        "id": "CIS-5.1.2.3",
+        "id": "CIS-M365-5.1.2.3",
         "CISControl": "5.1.2.3",
         "Level": "L1",
-        "title": "Ensure non-admin users cannot create tenants",
+        "source": "CIS Microsoft 365 Foundations Benchmark v6.0.1",
+        "title": "Non-admin users cannot create new tenants",
         "staticStatus": null,
         "statusExpression": "if (-not $CanCreateTenants) { '[OK]' } else { '[WARN]' }",
-        "detailTemplate": "Non-admin tenant creation: {CanCreateTenantsState}.",
-        "auditProcedure": "Check defaultUserRolePermissions.allowedToCreateTenants in authorization policy.",
-        "remediation": "Set allowedToCreateTenants = false in Entra ID > User settings > Tenant creation.",
-        "tags": [
-          "tenant-settings",
-          "tenant-creation",
-          "l1"
-        ]
+        "detailTemplate": "Tenant creation by non-admins: {CanCreateTenantsState}",
+        "remediation": "Navigate to Entra ID > Users > User Settings and set 'Users can create Azure AD tenants' to No. Unrestricted tenant creation can lead to shadow IT and data exfiltration via unmanaged tenants.",
+        "tags": ["tenant", "tenant-creation", "users", "l1"]
       },
       {
-        "id": "CIS-5.1.5.1",
-        "CISControl": "5.1.5.1",
-        "Level": "L2",
-        "title": "Ensure user consent to apps accessing company data is not allowed",
-        "staticStatus": null,
-        "statusExpression": "if ($UserConsentDisabled) { '[OK]' } elseif ($UserConsentVerifiedOnly) { '[WARN]' } else { '[FAIL]' }",
-        "detailTemplate": "User consent policy: {UserConsentPolicy}. Users should not be able to consent to apps accessing company data without admin approval.",
-        "auditProcedure": "Check permissionGrantPoliciesAssigned in authorization policy. Look for ManagePermissionGrantsForSelf policies.",
-        "remediation": "Disable user consent or restrict to verified publishers only: Entra ID > Enterprise Apps > Consent and permissions > User consent settings.",
-        "tags": [
-          "tenant-settings",
-          "consent",
-          "l2"
-        ]
-      },
-      {
-        "id": "CIS-5.1.5.2",
-        "CISControl": "5.1.5.2",
-        "Level": "L1",
-        "title": "Ensure the admin consent workflow is enabled",
-        "staticStatus": null,
-        "statusExpression": "if ($AdminConsentWorkflowEnabled) { '[OK]' } else { '[WARN]' }",
-        "detailTemplate": "Admin consent workflow: {AdminConsentWorkflowState}. Without this, users blocked from consenting to apps have no way to request access.",
-        "auditProcedure": "Check adminConsentRequestPolicy in Entra ID > Enterprise Apps > Consent and permissions.",
-        "remediation": "Enable admin consent workflow in Entra ID > Enterprise Apps > Consent and permissions > Admin consent workflow.",
-        "tags": [
-          "tenant-settings",
-          "consent",
-          "l1"
-        ]
-      },
-      {
-        "id": "CIS-5.1.6.2",
-        "CISControl": "5.1.6.2",
-        "Level": "L1",
-        "title": "Ensure guest user access is restricted to their own directory objects",
-        "staticStatus": null,
-        "statusExpression": "if ($GuestAccessLevel -eq 'mostRestrictive') { '[OK]' } elseif ($GuestAccessLevel -eq 'limited') { '[WARN]' } else { '[FAIL]' }",
-        "detailTemplate": "Guest user access level: {GuestAccessLevelDesc}. Guests should have limited or most-restricted access to directory objects.",
-        "auditProcedure": "Check guestUserRoleId in authorization policy. 2af84b1e = most restricted, 10dae51f = limited, a0b1b346 = same as members.",
-        "remediation": "Set guestUserRoleId to 2af84b1e-32c8-42b7-82bc-daa82404023b (most restricted) in Entra ID > External Identities > External collaboration settings.",
-        "tags": [
-          "tenant-settings",
-          "guests",
-          "l1"
-        ]
-      },
-      {
-        "id": "CIS-5.1.6.3",
-        "CISControl": "5.1.6.3",
-        "Level": "L2",
-        "title": "Ensure guest invitations are limited to the Guest Inviter role",
-        "staticStatus": null,
-        "statusExpression": "if ($InviteLevel -in @('adminsAndGuestInviters','none')) { '[OK]' } elseif ($InviteLevel -eq 'adminsGuestInvitersAndAllMembers') { '[WARN]' } else { '[FAIL]' }",
-        "detailTemplate": "Guest invite restriction: {InviteLevel}.",
-        "auditProcedure": "Check allowInvitesFrom in authorization policy.",
-        "remediation": "Set allowInvitesFrom to adminsAndGuestInviters in Entra ID > External Identities > External collaboration settings.",
-        "tags": [
-          "tenant-settings",
-          "guests",
-          "invitations",
-          "l2"
-        ]
-      },
-      {
-        "id": "CIS-5.2.3.2",
-        "CISControl": "5.2.3.2",
-        "Level": "L1",
-        "title": "Ensure custom banned passwords list is used",
-        "staticStatus": null,
-        "statusExpression": "if ($CustomBannedPasswordEnabled) { '[OK]' } else { '[WARN]' }",
-        "detailTemplate": "Custom banned password list: {CustomBannedPasswordState}.",
-        "auditProcedure": "Navigate to Entra ID > Authentication Methods > Password Protection. Check if custom banned password list is configured.",
-        "remediation": "Enable and populate a custom banned password list in Entra ID > Authentication Methods > Password Protection.",
-        "tags": [
-          "tenant-settings",
-          "password-protection",
-          "l1"
-        ]
-      },
-      {
-        "id": "CIS-5.1.2.4",
+        "id": "CIS-M365-5.1.2.4",
         "CISControl": "5.1.2.4",
         "Level": "L1",
-        "title": "Ensure access to the Entra admin center is restricted for non-admins",
+        "source": "CIS Microsoft 365 Foundations Benchmark v6.0.1",
+        "title": "Access to the Entra admin center restricted to administrators",
         "staticStatus": null,
         "statusExpression": "if ($RestrictAdminPortal) { '[OK]' } else { '[WARN]' }",
-        "detailTemplate": "Entra admin portal access restriction: {RestrictAdminPortalState}.",
-        "auditProcedure": "Check restrictNonAdminUsers in authorization policy or User Settings > Restrict access to Microsoft Entra admin center.",
-        "remediation": "In Entra ID > User Settings, set 'Restrict access to Microsoft Entra admin center' to Yes.",
-        "tags": [
-          "tenant-settings",
-          "admin-portal",
-          "l1"
-        ]
+        "detailTemplate": "Entra admin center access: {RestrictAdminPortalState}",
+        "remediation": "Navigate to Entra ID > Users > User Settings and set 'Restrict access to Microsoft Entra admin center' to Yes. This prevents non-administrator users from browsing the Entra admin portal.",
+        "tags": ["tenant", "admin-portal", "restriction", "l1"]
       },
       {
-        "id": "CIS-5.1.2.6",
+        "id": "CIS-M365-5.1.2.5",
+        "CISControl": "5.1.2.5",
+        "Level": "L2",
+        "source": "CIS Microsoft 365 Foundations Benchmark v6.0.1",
+        "title": "Option to remain signed in (KMSI) is hidden on the sign-in page",
+        "staticStatus": "[INFO]",
+        "detail": "Manually verify in Entra ID > Company Branding that 'Show option to remain signed in' is set to No.",
+        "remediation": "Navigate to Entra ID > Company Branding > [Default branding] and set 'Show option to remain signed in' to No. The 'Keep me signed in' option creates persistent browser sessions that persist beyond a user's work session.",
+        "tags": ["tenant", "session", "branding", "kmsi", "l2"]
+      },
+      {
+        "id": "CIS-M365-5.1.2.6",
         "CISControl": "5.1.2.6",
         "Level": "L2",
-        "title": "Ensure LinkedIn account connections are disabled",
+        "source": "CIS Microsoft 365 Foundations Benchmark v6.0.1",
+        "title": "LinkedIn account connections disabled",
         "staticStatus": null,
         "statusExpression": "if (-not $LinkedInEnabled) { '[OK]' } else { '[WARN]' }",
-        "detailTemplate": "LinkedIn account connections: {LinkedInState}.",
-        "auditProcedure": "Check linkedInAccountConnectionsEnabled in authorization policy.",
-        "remediation": "Disable LinkedIn account connections in Entra ID > User Settings.",
-        "tags": [
-          "tenant-settings",
-          "linkedin",
-          "l2"
-        ]
+        "detailTemplate": "LinkedIn connections: {LinkedInState}. Disable LinkedIn integration to prevent data leakage.",
+        "remediation": "Navigate to Entra ID > Users > User Settings and set 'Users can connect their work or school account with LinkedIn' to No. This prevents user profile data from being shared with LinkedIn.",
+        "tags": ["tenant", "linkedin", "data-leakage", "l2"]
       },
       {
-        "id": "CIS-5.1.8.1",
-        "CISControl": "5.1.8.1",
-        "Level": "L1",
-        "title": "Ensure password hash sync is enabled for hybrid deployments",
-        "staticStatus": null,
-        "statusExpression": "if (-not $IsHybridTenant) { '[INFO]' } elseif ($PasswordHashSyncEnabled) { '[OK]' } else { '[WARN]' }",
-        "detailTemplate": "{PasswordHashSyncDetail}",
-        "auditProcedure": "For hybrid tenants, verify Password Hash Sync is enabled in Azure AD Connect. Enables leaked credential detection.",
-        "remediation": "Enable Password Hash Sync in Azure AD Connect Sync settings, even when using federation as primary auth. Provides leaked credential detection and auth fallback.",
-        "tags": [
-          "tenant-settings",
-          "hybrid",
-          "password-hash-sync",
-          "l1"
-        ]
-      },
-      {
-        "id": "CIS-5.1.3.1",
+        "id": "CIS-M365-5.1.3.1",
         "CISControl": "5.1.3.1",
         "Level": "L1",
-        "title": "Ensure a dynamic group for guest users is created",
+        "source": "CIS Microsoft 365 Foundations Benchmark v6.0.1",
+        "title": "Dynamic security group created for guest user management",
         "staticStatus": null,
         "statusExpression": "if ($GuestDynamicGroupExists) { '[OK]' } else { '[WARN]' }",
         "detailTemplate": "{GuestDynamicGroupDetail}",
-        "auditProcedure": "Check for a dynamic group with membership rule targeting UserType = Guest.",
-        "remediation": "Create a dynamic group with rule: (user.userType -eq 'Guest'). Use this group in access reviews and CA policies targeting guests.",
-        "tags": [
-          "tenant-settings",
-          "guests",
-          "dynamic-group",
-          "l1"
-        ]
+        "remediation": "Create a dynamic security group in Entra ID > Groups with a membership rule such as (user.userType -eq 'Guest'). This group can be used to target Conditional Access policies, access reviews, and governance controls specifically at guest users.",
+        "tags": ["guests", "groups", "dynamic-group", "governance", "l1"]
+      },
+      {
+        "id": "CIS-M365-5.1.3.2",
+        "CISControl": "5.1.3.2",
+        "Level": "L1",
+        "source": "CIS Microsoft 365 Foundations Benchmark v6.0.1",
+        "title": "Users cannot create security groups via portals, API, or PowerShell",
+        "staticStatus": "[INFO]",
+        "detail": "Verify in Entra ID > Groups > General Settings that 'Users can create security groups in Azure portals, API or PowerShell' is set to No.",
+        "remediation": "Navigate to Entra ID > Groups > General Settings and set 'Users can create security groups in Azure portals, API or PowerShell' to No. Restrict group creation to IT administrators to maintain control over access management.",
+        "tags": ["groups", "tenant", "restriction", "l1"]
+      },
+      {
+        "id": "CIS-M365-5.1.5.1",
+        "CISControl": "5.1.5.1",
+        "Level": "L2",
+        "source": "CIS Microsoft 365 Foundations Benchmark v6.0.1",
+        "title": "User consent to applications not allowed or restricted to verified publishers",
+        "staticStatus": null,
+        "statusExpression": "if ($UserConsentDisabled) { '[OK]' } elseif ($UserConsentVerifiedOnly) { '[WARN]' } else { '[FAIL]' }",
+        "detailTemplate": "User consent policy: {UserConsentPolicy}",
+        "remediation": "Navigate to Entra ID > Enterprise applications > Consent and permissions > User consent settings. Set to 'Do not allow user consent' (preferred) or at minimum 'Allow user consent for apps from verified publishers'. Pair with an admin consent workflow so users can request access.",
+        "tags": ["tenant", "user-consent", "apps", "oauth", "l2"]
+      },
+      {
+        "id": "CIS-M365-5.1.5.2",
+        "CISControl": "5.1.5.2",
+        "Level": "L1",
+        "source": "CIS Microsoft 365 Foundations Benchmark v6.0.1",
+        "title": "Admin consent workflow enabled for app permission requests",
+        "staticStatus": null,
+        "statusExpression": "if ($AdminConsentWorkflowEnabled) { '[OK]' } else { '[WARN]' }",
+        "detailTemplate": "Admin consent workflow: {AdminConsentWorkflowState}",
+        "remediation": "Navigate to Entra ID > Enterprise applications > Consent and permissions > Admin consent settings and enable 'Users can request admin consent to apps they are unable to consent to'. Configure reviewers who will approve or deny requests.",
+        "tags": ["tenant", "admin-consent", "apps", "workflow", "l1"]
+      },
+      {
+        "id": "CIS-M365-5.1.6.1",
+        "CISControl": "5.1.6.1",
+        "Level": "L2",
+        "source": "CIS Microsoft 365 Foundations Benchmark v6.0.1",
+        "title": "B2B collaboration invitations restricted to allowed domains only",
+        "staticStatus": "[INFO]",
+        "detail": "Verify in Entra ID > External Identities > Cross-tenant access settings that B2B collaboration is restricted to specific allowed domains.",
+        "remediation": "Navigate to Entra ID > External Identities > External collaboration settings and configure 'Collaboration restrictions' to allow invitations only to specific domains. Maintain an approved list of partner domains and block all others.",
+        "tags": ["guests", "b2b", "external-identities", "domains", "l2"]
+      },
+      {
+        "id": "CIS-M365-5.1.6.2",
+        "CISControl": "5.1.6.2",
+        "Level": "L1",
+        "source": "CIS Microsoft 365 Foundations Benchmark v6.0.1",
+        "title": "Guest user access level set to most restrictive setting",
+        "staticStatus": null,
+        "statusExpression": "if ($GuestAccessLevel -eq 'mostRestrictive') { '[OK]' } elseif ($GuestAccessLevel -eq 'limited') { '[WARN]' } else { '[FAIL]' }",
+        "detailTemplate": "Guest access level: {GuestAccessLevelDesc}",
+        "remediation": "Navigate to Entra ID > External Identities > External collaboration settings and set 'Guest user access' to 'Guest users have limited access to properties and memberships of directory objects' or the most restrictive option. Prevents guests from enumerating directory users and groups.",
+        "tags": ["guests", "external-identities", "access-restriction", "l1"]
+      },
+      {
+        "id": "CIS-M365-5.1.6.3",
+        "CISControl": "5.1.6.3",
+        "Level": "L2",
+        "source": "CIS Microsoft 365 Foundations Benchmark v6.0.1",
+        "title": "Guest invitations limited to Guest Inviter role and admins",
+        "staticStatus": null,
+        "statusExpression": "if ($InviteLevel -eq 'adminsAndGuestInviters' -or $InviteLevel -eq 'none') { '[OK]' } elseif ($InviteLevel -eq 'adminsGuestInvitersAndAllMembers') { '[WARN]' } else { '[FAIL]' }",
+        "detailTemplate": "Guest invite restriction: {InviteLevel}. Only admins and Guest Inviters should be able to invite guests.",
+        "remediation": "Navigate to Entra ID > External Identities > External collaboration settings and set 'Guest invite restrictions' to 'Only users assigned to specific admin roles can invite guest users'. This prevents all member users from inviting external guests without oversight.",
+        "tags": ["guests", "invitations", "external-identities", "l2"]
+      },
+      {
+        "id": "CIS-M365-5.1.8.1",
+        "CISControl": "5.1.8.1",
+        "Level": "L1",
+        "source": "CIS Microsoft 365 Foundations Benchmark v6.0.1",
+        "title": "Password hash synchronisation enabled for hybrid tenants",
+        "staticStatus": null,
+        "statusExpression": "if (-not $IsHybridTenant) { '[INFO]' } elseif ($PasswordHashSyncEnabled) { '[OK]' } else { '[WARN]' }",
+        "detailTemplate": "{PasswordHashSyncDetail}",
+        "remediation": "Enable Password Hash Synchronisation in Microsoft Entra Connect. PHS enables leaked credential detection via Microsoft Entra ID Protection and provides resilience if AD FS or PTA becomes unavailable. Navigate to Entra Connect > Optional features.",
+        "tags": ["hybrid", "password-hash-sync", "entra-connect", "l1"]
+      },
+      {
+        "id": "CIS-M365-5.2.3.2",
+        "CISControl": "5.2.3.2",
+        "Level": "L1",
+        "source": "CIS Microsoft 365 Foundations Benchmark v6.0.1",
+        "title": "Custom banned password list configured with organisation-specific terms",
+        "staticStatus": null,
+        "statusExpression": "if ($CustomBannedPasswordEnabled) { '[OK]' } else { '[WARN]' }",
+        "detailTemplate": "Custom banned passwords: {CustomBannedPasswordState}. Add organisation-specific banned passwords.",
+        "remediation": "Navigate to Entra ID > Protection > Authentication methods > Password protection and enable 'Custom banned password list'. Add organisation name, product names, location names, and other company-specific terms to the banned list.",
+        "tags": ["password", "banned-passwords", "authentication-methods", "l1"]
       }
     ]
   },
   "Diagnostics": {
-    "_section": "Audit and Logging",
-    "_cisChapter": "6.1",
+    "_section": "Logging and Monitoring -- Diagnostic Settings",
+    "_cisChapter": "3.1",
+    "_source": "CIS M365 v6.0.1",
     "checks": [
       {
-        "id": "CIS-6.1.1-LOG",
-        "CISControl": "6.1.1",
+        "id": "CIS-M365-3.1.1-SIGNIN",
+        "CISControl": "3.1.1",
         "Level": "L1",
-        "title": "Ensure Microsoft Entra ID sign-in activity logs are exported",
+        "source": "CIS Microsoft 365 Foundations Benchmark v6.0.1",
+        "title": "Entra ID sign-in activity logs exported to a SIEM or storage",
         "staticStatus": null,
         "statusExpression": "if ($SignInExported) { '[OK]' } else { '[FAIL]' }",
-        "detailTemplate": "Ensure Microsoft Entra ID sign-in activity logs are sent to a SIEM or Log Analytics. {SignInConfigDetail}",
-        "auditProcedure": "Navigate to Entra ID > Diagnostic settings. Check for a setting exporting SignInLogs to Log Analytics, Event Hub, or Storage.",
-        "remediation": "Configure Diagnostic Settings to export SignInLogs to Log Analytics workspace for security monitoring and incident investigation.",
-        "tags": [
-          "diagnostics",
-          "logging",
-          "siem",
-          "l1"
-        ]
+        "detailTemplate": "Sign-in log export: {SignInLogDetail}",
+        "remediation": "Navigate to Entra ID > Monitoring > Diagnostic settings and create a diagnostic setting to export SignInLogs to a Log Analytics Workspace, Event Hub, or Storage Account. Ensure retention meets your compliance requirements (minimum 90 days).",
+        "tags": ["logging", "diagnostics", "sign-in-logs", "siem", "l1"]
       },
       {
-        "id": "CIS-6.1.2-LOG",
-        "CISControl": "6.1.2",
+        "id": "CIS-M365-3.1.1-AUDIT",
+        "CISControl": "3.1.1",
         "Level": "L1",
-        "title": "Ensure Microsoft Entra ID audit logs are exported",
+        "source": "CIS Microsoft 365 Foundations Benchmark v6.0.1",
+        "title": "Entra ID audit logs exported to a SIEM or storage",
         "staticStatus": null,
         "statusExpression": "if ($AuditExported) { '[OK]' } else { '[FAIL]' }",
-        "detailTemplate": "Ensure Microsoft Entra ID audit logs are exported. {AuditConfigDetail}",
-        "auditProcedure": "Navigate to Entra ID > Diagnostic settings. Check for a setting exporting AuditLogs.",
-        "remediation": "Configure Diagnostic Settings to export AuditLogs to Log Analytics workspace. Audit logs record all admin and user actions.",
-        "tags": [
-          "diagnostics",
-          "logging",
-          "audit",
-          "l1"
-        ]
+        "detailTemplate": "Audit log export: {AuditLogDetail}",
+        "remediation": "Navigate to Entra ID > Monitoring > Diagnostic settings and create a diagnostic setting to export AuditLogs to a Log Analytics Workspace, Event Hub, or Storage Account. Audit logs capture all administrative changes in Entra ID.",
+        "tags": ["logging", "diagnostics", "audit-logs", "siem", "l1"]
       },
       {
-        "id": "CIS-6.1.3-LOG",
-        "CISControl": "6.1.3",
-        "Level": "L2",
-        "title": "Ensure log retention meets minimum requirements",
+        "id": "CIS-M365-3.1.1-RETAIN",
+        "CISControl": "3.1.1",
+        "Level": "L1",
+        "source": "CIS Microsoft 365 Foundations Benchmark v6.0.1",
+        "title": "Log retention meets minimum 90-day requirement",
         "staticStatus": "[INFO]",
-        "detail": "Ensure log retention is at least 90 days in the destination workspace (CIS recommends 90 days minimum, ACSC recommends 12 months).",
-        "auditProcedure": "Check retention settings in the Log Analytics workspace or storage account receiving Entra ID logs.",
-        "remediation": "Configure Log Analytics retention to at least 90 days (interactive) plus archive for 12 months total to satisfy both CIS and ACSC requirements.",
-        "tags": [
-          "diagnostics",
-          "retention",
-          "l2"
-        ],
-        "detailTemplate": "Verify log retention meets minimum compliance requirements (typically 90 days to 1 year). Configure Log Analytics workspace retention or export to a storage account."
+        "detail": "Verify Diagnostic Settings export to Storage Account or Log Analytics Workspace with minimum 90-day retention for sign-in and audit logs.",
+        "remediation": "Review the retention settings on your Log Analytics Workspace (Entra ID > Monitoring > Log Analytics) or Storage Account and confirm retention is set to at least 90 days. For regulatory requirements, consider 1-year or longer retention.",
+        "tags": ["logging", "diagnostics", "retention", "l1"]
       }
     ]
   },
   "SSPR": {
     "_section": "Identity and Access Management -- Self-Service Password Reset",
-    "_cisChapter": "1.3",
+    "_cisChapter": "5.2.4",
+    "_source": "CIS M365 v6.0.1",
     "checks": [
       {
-        "id": "CIS-1.3.1",
-        "CISControl": "1.3.1",
-        "Level": "L1",
-        "title": "Ensure Self-Service Password Reset is enabled",
-        "staticStatus": null,
-        "statusExpression": "if ($SSPREnabled -gt 0) { '[OK]' } else { '[WARN]' }",
-        "detailTemplate": "Ensure Self-Service Password Reset is enabled. {SSPREnabled} user(s) have SSPR enabled.",
-        "auditProcedure": "Navigate to Entra ID > Password Reset > Properties. Check the SSPR enabled scope (None / Selected / All).",
-        "remediation": "Enable SSPR for all users in Entra ID > Password Reset > Properties > Self service password reset enabled > All.",
-        "tags": [
-          "sspr",
-          "password",
-          "l1"
-        ]
-      },
-      {
-        "id": "CIS-1.3.2",
-        "CISControl": "1.3.2",
-        "Level": "L1",
-        "title": "Ensure users are registered for SSPR",
-        "staticStatus": null,
-        "statusExpression": "if ($SSPRPct -ge 80) { '[OK]' } elseif ($SSPRPct -ge 50) { '[WARN]' } else { '[FAIL]' }",
-        "detailTemplate": "Ensure users are registered for SSPR. {SSPRRegistered} of {TotalUsers} ({SSPRPct}%) registered.",
-        "auditProcedure": "Navigate to Entra ID > Authentication Methods > User registration details. Check SSPR registered count.",
-        "remediation": "Drive SSPR registration via CA combined registration policy. Target: 80%+ of all users registered.",
-        "tags": [
-          "sspr",
-          "registration",
-          "l1"
-        ]
-      },
-      {
-        "id": "CIS-1.3.3",
-        "CISControl": "1.3.3",
-        "Level": "L2",
-        "title": "Ensure SSPR does not allow SMS as the only method",
-        "staticStatus": "[INFO]",
-        "detail": "Ensure SSPR does not allow SMS as the only authentication method. Use Authenticator app or email+phone combination.",
-        "auditProcedure": "Navigate to Entra ID > Password Reset > Authentication methods. Check which methods are enabled and required number of methods.",
-        "remediation": "In SSPR authentication methods, require at least 2 methods or require Microsoft Authenticator. Disable SMS-only reset.",
-        "tags": [
-          "sspr",
-          "auth-methods",
-          "sms",
-          "l2"
-        ],
-        "detailTemplate": "Verify SSPR does not allow SMS as the only authentication method. Recommended: Authenticator app or email + phone combination for stronger SSPR authentication."
-      },
-      {
-        "id": "CIS-5.2.4.1",
+        "id": "CIS-M365-5.2.4.1",
         "CISControl": "5.2.4.1",
         "Level": "L1",
-        "title": "Ensure Self-Service Password Reset is enabled for all users",
+        "source": "CIS Microsoft 365 Foundations Benchmark v6.0.1",
+        "title": "Self-service password reset (SSPR) enabled for all users",
+        "staticStatus": null,
+        "statusExpression": "if ($SSPREnabled -eq 'enabled' -or $SSPREnabled -eq 'all') { '[OK]' } elseif ($SSPREnabled -eq 'sspr_off') { '[FAIL]' } else { '[WARN]' }",
+        "detail": "Self-service password reset (SSPR) should be enabled for all users. Users who cannot reset their own passwords burden helpdesk and may use insecure workarounds.",
+        "remediation": "Navigate to Entra ID > Protection > Password reset > Properties and set 'Self service password reset enabled' to All. Configure at least two authentication methods for SSPR. This reduces helpdesk burden and improves security posture.",
+        "tags": ["sspr", "password", "self-service", "l1"]
+      },
+      {
+        "id": "CIS-M365-SSPR-REG",
+        "CISControl": "5.2.4",
+        "Level": "L1",
+        "source": "CIS Microsoft 365 Foundations Benchmark v6.0.1",
+        "title": "SSPR registration rate meets target (>=80%)",
         "staticStatus": null,
         "statusExpression": "if ($SSPRPct -ge 80) { '[OK]' } elseif ($SSPRPct -ge 50) { '[WARN]' } else { '[FAIL]' }",
-        "detailTemplate": "{SSPRRegistered} of {TotalUsers} users ({SSPRPct}%) registered for SSPR. SSPR should be enabled for All users.",
-        "auditProcedure": "Navigate to Entra ID > Password Reset > Properties. Verify SSPR is set to All (not None or Selected).",
-        "remediation": "Set SSPR to All in Entra ID > Password Reset > Properties. Drive registration via CA combined security info registration policy.",
-        "tags": [
-          "sspr",
-          "password",
-          "l1"
-        ]
+        "detailTemplate": "{SSPRRegistered} of {TotalUsers} users ({SSPRPct}%) are registered for SSPR. Target: >=80%.",
+        "remediation": "Drive SSPR registration via the combined security info registration campaign. Enable the SSPR registration Conditional Access policy to prompt users to register on next sign-in. Navigate to Entra ID > Protection > Password reset > Registration.",
+        "tags": ["sspr", "password", "registration", "l1"]
       }
     ]
   },
   "IdentityProtection": {
     "_section": "Identity and Access Management -- Identity Protection",
-    "_cisChapter": "1.2",
+    "_cisChapter": "5.2.2",
+    "_source": "CIS M365 v6.0.1",
     "checks": [
       {
-        "id": "CIS-1.2.1",
-        "CISControl": "1.2.1",
-        "Level": "L2",
-        "title": "Ensure sign-in risk policy is enabled via Conditional Access",
-        "staticStatus": null,
-        "statusExpression": "if ($SignInRiskPolicies.Count -gt 0) { '[OK]' } else { '[FAIL]' }",
-        "detailTemplate": "Ensure sign-in risk policy is enabled via Conditional Access. {SignInRiskPolicies.Count} risk-based sign-in policy/policies enforced.",
-        "auditProcedure": "Review CA policies for one using Sign-in risk condition in Enabled state.",
-        "remediation": "Create a CA policy with Conditions > Sign-in risk > Medium and High, Grant > Require MFA.",
-        "tags": [
-          "identity-protection",
-          "risk",
-          "l2"
-        ]
-      },
-      {
-        "id": "CIS-1.2.2",
-        "CISControl": "1.2.2",
-        "Level": "L2",
-        "title": "Ensure user risk policy is enabled via Conditional Access",
-        "staticStatus": null,
-        "statusExpression": "if ($UserRiskPolicies.Count -gt 0) { '[OK]' } else { '[FAIL]' }",
-        "detailTemplate": "Ensure user risk policy is enabled via Conditional Access. {UserRiskPolicies.Count} risk-based user policy/policies enforced.",
-        "auditProcedure": "Review CA policies for one using User risk condition in Enabled state.",
-        "remediation": "Create a CA policy with Conditions > User risk > High, Grant > Require password change.",
-        "tags": [
-          "identity-protection",
-          "risk",
-          "l2"
-        ]
-      },
-      {
-        "id": "CIS-1.2.3",
-        "CISControl": "1.2.3",
-        "Level": "L2",
-        "title": "Ensure risky users are investigated and remediated",
-        "staticStatus": null,
-        "statusExpression": "if ($AtRisk -eq 0) { '[OK]' } elseif ($AtRisk -le 5) { '[WARN]' } else { '[FAIL]' }",
-        "detailTemplate": "Ensure risky users are investigated and remediated promptly. {AtRisk} user(s) currently at risk or confirmed compromised.",
-        "auditProcedure": "Navigate to Entra ID > Security > Risky users. Review all users with risk state = at risk or confirmed compromised.",
-        "remediation": "Investigate all at-risk users. Reset passwords and revoke sessions for compromised accounts. Dismiss false positives.",
-        "tags": [
-          "identity-protection",
-          "risk",
-          "remediation",
-          "l2"
-        ]
-      },
-      {
-        "id": "CIS-5.2.2.6",
+        "id": "CIS-M365-5.2.2.6",
         "CISControl": "5.2.2.6",
         "Level": "L1",
-        "title": "Enable Identity Protection user risk policies via Conditional Access",
+        "source": "CIS Microsoft 365 Foundations Benchmark v6.0.1",
+        "title": "User risk policies enabled in Identity Protection or Conditional Access",
         "staticStatus": null,
         "statusExpression": "if ($UserRiskPolicies.Count -gt 0) { '[OK]' } else { '[FAIL]' }",
-        "detailTemplate": "{UserRiskPolicies.Count} enforced CA policy/policies use user risk conditions.",
-        "auditProcedure": "Review CA policies for one using User risk condition in Enabled state.",
-        "remediation": "Create a CA policy: Conditions > User risk > High, Grant > Require password change.",
-        "tags": [
-          "identity-protection",
-          "user-risk",
-          "l1"
-        ]
+        "detail": "Enable an Identity Protection user risk Conditional Access policy. High user risk should require MFA or block access to prevent compromised credential abuse.",
+        "remediation": "Create a Conditional Access policy with User risk condition set to High (and optionally Medium) that requires MFA password change or blocks access. Requires Microsoft Entra ID P2 licensing. Navigate to Entra ID > Protection > Conditional Access.",
+        "tags": ["identity-protection", "user-risk", "conditional-access", "l1"]
       },
       {
-        "id": "CIS-5.2.2.7",
+        "id": "CIS-M365-5.2.2.7",
         "CISControl": "5.2.2.7",
         "Level": "L1",
-        "title": "Enable Identity Protection sign-in risk policies via Conditional Access",
+        "source": "CIS Microsoft 365 Foundations Benchmark v6.0.1",
+        "title": "Sign-in risk policies enabled in Identity Protection or Conditional Access",
         "staticStatus": null,
         "statusExpression": "if ($SignInRiskPolicies.Count -gt 0) { '[OK]' } else { '[FAIL]' }",
-        "detailTemplate": "{SignInRiskPolicies.Count} enforced CA policy/policies use sign-in risk conditions.",
-        "auditProcedure": "Review CA policies for one using Sign-in risk condition in Enabled state.",
-        "remediation": "Create a CA policy: Conditions > Sign-in risk > Medium and High, Grant > Require MFA.",
-        "tags": [
-          "identity-protection",
-          "sign-in-risk",
-          "l1"
-        ]
+        "detail": "Enable an Identity Protection sign-in risk Conditional Access policy. High sign-in risk events should trigger step-up MFA or block access.",
+        "remediation": "Create a Conditional Access policy with Sign-in risk condition set to High (and optionally Medium) that requires MFA or blocks access. Requires Microsoft Entra ID P2 licensing. Navigate to Entra ID > Protection > Conditional Access.",
+        "tags": ["identity-protection", "sign-in-risk", "conditional-access", "l1"]
       },
       {
-        "id": "CIS-5.2.2.8",
-        "CISControl": "5.2.2.8",
-        "Level": "L2",
-        "title": "Ensure sign-in risk blocks medium and high risk sign-ins",
+        "id": "CIS-M365-IP-RISKY",
+        "CISControl": "5.2.2",
+        "Level": "L1",
+        "source": "CIS Microsoft 365 Foundations Benchmark v6.0.1",
+        "title": "Risky users investigated and remediated in Identity Protection",
         "staticStatus": null,
-        "statusExpression": "if ($SignInRiskBlocksMedHigh) { '[OK]' } else { '[WARN]' }",
-        "detailTemplate": "{SignInRiskBlocksMedHighDetail}",
-        "auditProcedure": "Verify sign-in risk CA policy covers both medium and high risk levels, and uses Block or Require MFA as grant control.",
-        "remediation": "Ensure sign-in risk CA policy includes Medium and High risk levels with Block or Require MFA.",
-        "tags": [
-          "identity-protection",
-          "sign-in-risk",
-          "medium-high",
-          "l2"
-        ]
+        "statusExpression": "if ($AtRisk -eq 0) { '[OK]' } elseif ($AtRisk -le 5) { '[WARN]' } else { '[FAIL]' }",
+        "detailTemplate": "{AtRisk} user(s) flagged as at-risk. Investigate and remediate risky users in Identity Protection.",
+        "remediation": "Navigate to Entra ID > Protection > Identity Protection > Risky users and investigate each flagged user. Confirm or dismiss risk, force password reset for compromised accounts, and review the detected risk events. Requires Microsoft Entra ID P2 licensing.",
+        "tags": ["identity-protection", "risky-users", "investigation", "l1"]
       }
     ]
   },
   "Governance": {
-    "_section": "Identity Governance -- Access Reviews",
+    "_section": "Identity and Access Management -- Governance and PIM",
     "_cisChapter": "5.3",
+    "_source": "CIS M365 v6.0.1",
     "checks": [
       {
-        "id": "CIS-5.3.1",
+        "id": "CIS-M365-5.3.1",
         "CISControl": "5.3.1",
         "Level": "L2",
-        "title": "Ensure access reviews are configured for privileged roles and guest access",
+        "source": "CIS Microsoft 365 Foundations Benchmark v6.0.1",
+        "title": "Privileged Identity Management (PIM) used to manage privileged roles",
         "staticStatus": null,
-        "statusExpression": "if ($HasReviews) { '[OK]' } else { '[FAIL]' }",
-        "detailTemplate": "Ensure access reviews are configured for privileged roles and guest access. {ReviewCount} review(s) configured.",
-        "auditProcedure": "Navigate to Entra ID Governance > Access Reviews. Verify reviews exist for privileged roles and guest users.",
-        "remediation": "Create access reviews targeting: (1) Global Administrator and other privileged roles, (2) all guest users. Set appropriate reviewer and frequency.",
-        "tags": [
-          "governance",
-          "access-reviews",
-          "l2"
-        ]
+        "statusExpression": "if ($HasPrivRoleReviews) { '[OK]' } else { '[WARN]' }",
+        "detailTemplate": "Privileged role access reviews: {PrivRoleReviewDetail}. Implement PIM for just-in-time privileged access.",
+        "remediation": "Enable Privileged Identity Management in Entra ID > Identity Governance > Privileged Identity Management. Configure all privileged roles as eligible (not permanent) and require justification and approval for activation. Requires Microsoft Entra ID P2 or Governance licensing.",
+        "tags": ["pim", "governance", "privileged-roles", "l2"]
       },
       {
-        "id": "CIS-5.3.2",
+        "id": "CIS-M365-5.3.2",
         "CISControl": "5.3.2",
-        "Level": "L2",
-        "title": "Ensure access reviews are recurring",
+        "Level": "L1",
+        "source": "CIS Microsoft 365 Foundations Benchmark v6.0.1",
+        "title": "Access reviews configured for guest users",
         "staticStatus": null,
-        "statusExpression": "if ($HasReviews -and $RecurringReviews -gt 0) { '[OK]' } elseif ($HasReviews) { '[WARN]' } else { '[FAIL]' }",
-        "detailTemplate": "Ensure access reviews are recurring. {RecurringReviews} recurring review(s) configured.",
-        "auditProcedure": "For each access review, check the recurrence settings. One-time reviews do not satisfy ongoing review requirements.",
-        "remediation": "Configure all access reviews as recurring (quarterly or annually for roles, quarterly for guests). Enable auto-apply results.",
-        "tags": [
-          "governance",
-          "access-reviews",
-          "recurring",
-          "l2"
-        ]
+        "statusExpression": "if ($HasReviews) { '[OK]' } else { '[WARN]' }",
+        "detail": "Configure Entra ID Access Reviews for guest users. Reviews should run at minimum quarterly to remove stale guest access.",
+        "remediation": "Navigate to Entra ID > Identity Governance > Access Reviews > New access review. Create a recurring access review (quarterly or monthly) for all guest users targeting groups or applications they have access to. Assign reviewers and configure auto-remediation for denied access.",
+        "tags": ["access-reviews", "guests", "governance", "l1"]
       },
       {
-        "id": "CIS-5.3.3",
+        "id": "CIS-M365-5.3.3",
         "CISControl": "5.3.3",
         "Level": "L1",
-        "title": "Ensure access reviews for privileged roles are configured",
+        "source": "CIS Microsoft 365 Foundations Benchmark v6.0.1",
+        "title": "Access reviews configured for privileged roles",
         "staticStatus": null,
-        "statusExpression": "if ($HasPrivRoleReviews) { '[OK]' } else { '[FAIL]' }",
-        "detailTemplate": "Privileged role access reviews: {PrivRoleReviewDetail}.",
-        "auditProcedure": "Review access review definitions targeting directory role members (Global Admin, Privileged Role Admin, etc.).",
-        "remediation": "Create an access review in Governance > Access Reviews targeting members of high-privilege directory roles with at least annual frequency.",
-        "tags": [
-          "governance",
-          "access-reviews",
-          "roles",
-          "l1"
-        ]
+        "statusExpression": "if ($HasPrivRoleReviews) { '[OK]' } else { '[WARN]' }",
+        "detailTemplate": "{PrivRoleReviewDetail}",
+        "remediation": "Navigate to Entra ID > Identity Governance > Access Reviews > New access review and create a recurring review (monthly or quarterly) for all privileged directory roles. Configure role owners or security team as reviewers. Require justification for continued access.",
+        "tags": ["access-reviews", "privileged-roles", "governance", "l1"]
       },
       {
-        "id": "CIS-5.3.4",
+        "id": "CIS-M365-5.3.4",
         "CISControl": "5.3.4",
         "Level": "L1",
-        "title": "Ensure approval is required for Global Administrator role activation",
+        "source": "CIS Microsoft 365 Foundations Benchmark v6.0.1",
+        "title": "Approval required for Global Administrator role activation in PIM",
         "staticStatus": null,
-        "statusExpression": "if ($GAApprovalRequired) { '[OK]' } else { '[WARN]' }",
-        "detailTemplate": "Global Administrator PIM activation requires approval: {GAApprovalState}.",
-        "auditProcedure": "In PIM > Roles > Global Administrator > Settings, check if approval is required for activation.",
-        "remediation": "In Privileged Identity Management > Azure AD roles > Global Administrator > Settings, set Require approval = Yes and assign approvers.",
-        "tags": [
-          "governance",
-          "pim",
-          "global-admin",
-          "l1"
-        ]
+        "statusExpression": "if ($GAApprovalRequired) { '[OK]' } else { '[FAIL]' }",
+        "detailTemplate": "PIM approval for Global Administrator: {GAApprovalState}",
+        "remediation": "Navigate to Entra ID > Identity Governance > Privileged Identity Management > Azure AD roles > Global Administrator > Settings and enable 'Require approval to activate'. Assign designated approvers. This ensures no unilateral elevation to the most powerful role.",
+        "tags": ["pim", "global-admin", "approval", "governance", "l1"]
       },
       {
-        "id": "CIS-5.3.5",
+        "id": "CIS-M365-5.3.5",
         "CISControl": "5.3.5",
         "Level": "L1",
-        "title": "Ensure approval is required for Privileged Role Administrator activation",
+        "source": "CIS Microsoft 365 Foundations Benchmark v6.0.1",
+        "title": "Approval required for Privileged Role Administrator activation in PIM",
         "staticStatus": null,
-        "statusExpression": "if ($PRAApprovalRequired) { '[OK]' } else { '[WARN]' }",
-        "detailTemplate": "Privileged Role Administrator PIM activation requires approval: {PRAApprovalState}.",
-        "auditProcedure": "In PIM > Roles > Privileged Role Administrator > Settings, check if approval is required for activation.",
-        "remediation": "In PIM > Azure AD roles > Privileged Role Administrator > Settings, enable Require approval.",
-        "tags": [
-          "governance",
-          "pim",
-          "privileged-role-admin",
-          "l1"
-        ]
+        "statusExpression": "if ($PRAApprovalRequired) { '[OK]' } else { '[FAIL]' }",
+        "detailTemplate": "PIM approval for Privileged Role Administrator: {PRAApprovalState}",
+        "remediation": "Navigate to Entra ID > Identity Governance > Privileged Identity Management > Azure AD roles > Privileged Role Administrator > Settings and enable 'Require approval to activate'. Assign designated approvers. The Privileged Role Administrator can grant any role and must be tightly controlled.",
+        "tags": ["pim", "privileged-role-administrator", "approval", "governance", "l1"]
       }
     ]
   }

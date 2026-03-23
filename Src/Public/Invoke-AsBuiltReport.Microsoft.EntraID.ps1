@@ -24,7 +24,7 @@ function Invoke-AsBuiltReport.Microsoft.EntraID {
           Roles, Devices, etc.) for use in audits and remediation tracking.
 
     .NOTES
-        Version:        0.1.20
+        Version:        0.1.21
         Author:         Pai Wei Sing
         Twitter:        @weising17
         Github:         weising26
@@ -165,8 +165,14 @@ function Invoke-AsBuiltReport.Microsoft.EntraID {
     $script:ExcelSheets = [System.Collections.Specialized.OrderedDictionary]::new()
     # Compliance check accumulators -- each section appends rows with a Section column.
     # Consolidated into two sheets ('ACSC E8 Assessment' + 'CIS Assessment') at export time.
-    $script:E8AllChecks = [System.Collections.ArrayList]::new()
+    $script:E8AllChecks  = [System.Collections.ArrayList]::new()
     $script:CISAllChecks = [System.Collections.ArrayList]::new()
+    # Chart image store (Base64 strings) and chart caption data -- both must be hashtables
+    # before any section script attempts $script:Charts['key'] = ... or $script:ChartData['key'] = ...
+    # Without this initialization PowerShell throws "Cannot index into a null array" at the
+    # first assignment inside Users, ConditionalAccess, Devices, etc.
+    $script:Charts    = @{}
+    $script:ChartData = @{}
 
     #---------------------------------------------------------------------------------------------#
     #                                   Transcript Log Setup                                      #

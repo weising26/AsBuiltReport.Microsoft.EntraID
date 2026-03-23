@@ -3,7 +3,7 @@ function Get-AbrEntraIDDevices {
     .SYNOPSIS
     Documents Entra ID registered and joined devices.
     .NOTES
-        Version:        0.1.20
+        Version:        0.1.21
         Author:         Pai Wei Sing
     #>
     [CmdletBinding()]

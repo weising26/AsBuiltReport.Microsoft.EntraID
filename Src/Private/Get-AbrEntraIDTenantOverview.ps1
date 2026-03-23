@@ -9,7 +9,7 @@ function Get-AbrEntraIDTenantOverview {
           - Security defaults status
           - Password policy configuration
     .NOTES
-        Version:        0.1.20
+        Version:        0.1.21
         Author:         Pai Wei Sing
     #>
     [CmdletBinding()]

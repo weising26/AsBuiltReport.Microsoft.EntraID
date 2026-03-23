@@ -3,7 +3,7 @@ function Get-AbrEntraIDApplications {
     .SYNOPSIS
     Documents Entra ID App Registrations and Enterprise Applications (Service Principals).
     .NOTES
-        Version:        0.1.20
+        Version:        0.1.21
         Author:         Pai Wei Sing
     #>
     [CmdletBinding()]

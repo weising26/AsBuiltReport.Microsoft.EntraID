@@ -8,7 +8,7 @@ function Get-AbrEntraIDGroups {
           - Group inventory (name, type, membership rule, mail-enabled, owner count)
           - Dynamic group detail (membership rules) at InfoLevel 2
     .NOTES
-        Version:        0.1.20
+        Version:        0.1.21
         Author:         Pai Wei Sing
     #>
     [CmdletBinding()]

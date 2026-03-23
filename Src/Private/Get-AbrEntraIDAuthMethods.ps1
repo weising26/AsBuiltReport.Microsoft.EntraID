@@ -12,7 +12,7 @@ function Get-AbrEntraIDAuthMethods {
           - Microsoft Authenticator policy (number matching, additional context)
           - Password policy (smart lockout)
     .NOTES
-        Version:        0.1.20
+        Version:        0.1.21
         Author:         Pai Wei Sing
     #>
     [CmdletBinding()]

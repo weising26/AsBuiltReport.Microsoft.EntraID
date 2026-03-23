@@ -8,7 +8,7 @@ function Get-AbrEntraIDConditionalAccess {
           - Named Locations (IP ranges, countries)
           - Policy summary statistics
     .NOTES
-        Version:        0.1.20
+        Version:        0.1.21
         Author:         Pai Wei Sing
     #>
     [CmdletBinding()]

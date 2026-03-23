@@ -10,7 +10,7 @@ function Get-AbrEntraIDMFA {
           - MFA enforcement via Conditional Access vs per-user MFA
           - Per-user MFA state (Disabled / Enabled / Enforced) where applicable
     .NOTES
-        Version:        0.1.20
+        Version:        0.1.21
         Author:         Pai Wei Sing
     #>
     [CmdletBinding()]

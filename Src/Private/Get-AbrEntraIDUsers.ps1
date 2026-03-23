@@ -8,7 +8,7 @@ function Get-AbrEntraIDUsers {
           - User account details (UPN, type, account status, last sign-in)
           - Guest user inventory
     .NOTES
-        Version:        0.1.20
+        Version:        0.1.21
         Author:         Pai Wei Sing
     #>
     [CmdletBinding()]

@@ -18,7 +18,7 @@ function Connect-EntraIDSession {
           - Authentication Policy Administrator
 
     .NOTES
-        Version:        0.1.20
+        Version:        0.1.21
         Author:         Pai Wei Sing
 
     .EXAMPLE
